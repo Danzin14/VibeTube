@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VibeTube — Crie, Compartilhe & Assista</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- NAVBAR -->
+  <header class="navbar">
+    <div class="nav-left">
+      <div class="logo" onclick="switchTab('feed')">
+        <span class="logo-badge">▶</span>
+        <span>Vibe<span class="accent">Tube</span></span>
+      </div>
+
+      <nav class="nav-tabs">
+        <button class="nav-tab active" id="tab-feed" onclick="switchTab('feed')">Feed Principal</button>
+        <button class="nav-tab" id="tab-clips" onclick="switchTab('clips')">Clips (Verticais)</button>
+        <button class="nav-tab" id="tab-following" onclick="switchTab('following')">Seguindo</button>
+      </nav>
+    </div>
+
+    <div class="search-box">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="11" cy="11" r="8"></circle>
+        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+      </svg>
+      <input type="text" id="searchInput" placeholder="Buscar vídeos, @criadores ou #hashtags..." oninput="renderAll()" />
+    </div>
+
+    <div class="nav-right">
+      <button class="btn-post" onclick="openUploadModal()">
+        <span>+ Postar Vídeo</span>
+      </button>
+      <div class="user-pill" title="Seu Perfil de Criador">
+        <div class="user-avatar">VC</div>
+        <span class="user-handle">@voce_criador</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN VIEW: FEED / SEGUINDO -->
+  <main class="container" id="feedSection">
+    <div class="categories-bar" id="categoriesBar">
+      <button class="cat-chip active" data-cat="Todos" onclick="selectCategory('Todos', this)">Todos</button>
+      <button class="cat-chip" data-cat="Música & Beats" onclick="selectCategory('Música & Beats', this)">Música & Beats</button>
+      <button class="cat-chip" data-cat="Games" onclick="selectCategory('Games', this)">Games</button>
+      <button class="cat-chip" data-cat="Tecnologia" onclick="selectCategory('Tecnologia', this)">Tecnologia</button>
+      <button class="cat-chip" data-cat="Vlogs" onclick="selectCategory('Vlogs', this)">Vlogs</button>
+      <button class="cat-chip" data-cat="Esportes" onclick="selectCategory('Esportes', this)">Esportes</button>
+    </div>
+
+    <div class="section-header">
+      <h2 id="feedTitle">Em Alta na Comunidade</h2>
+      <span class="count-badge" id="videoCount">0 vídeos</span>
+    </div>
+
+    <div class="video-grid" id="videoGrid"></div>
+  </main>
+
+  <!-- CLIPS VIEW (VERTICAL REELS/SHORTS) -->
+  <section class="clips-wrapper hidden" id="clipsSection">
+    <div class="clips-feed" id="clipsFeed"></div>
+  </section>
+
+  <!-- VIDEO PLAYER MODAL -->
+  <div class="modal-overlay hidden" id="playerModal" onclick="closeModalOnBg(event, 'playerModal')">
+    <div class="player-dialog">
+      <button class="modal-close" onclick="closePlayerModal()">✕</button>
+
+      <div class="player-layout">
+        <div class="player-video-col">
+          <div class="video-stage">
+            <video id="activeVideoPlayer" controls playsinline></video>
+          </div>
+
+          <div class="player-meta">
+            <h1 id="playerTitle">Título do Vídeo</h1>
+            <div class="player-actions-bar">
+              <div class="creator-info">
+                <div class="creator-avatar" id="playerAvatar">CR</div>
+                <div>
+                  <div class="creator-name" id="playerCreator">@criador</div>
+                  <div class="creator-subs" id="playerStats">0 visualizações • Agora</div>
+                </div>
+                <button class="btn-follow" id="playerFollowBtn" onclick="toggleFollowCurrent()">Seguir</button>
+              </div>
+
+              <div class="action-buttons">
+                <button class="action-btn" id="playerLikeBtn" onclick="toggleLikeCurrent()">
+                  ❤️ <span id="playerLikesCount">0</span>
+                </button>
+                <button class="action-btn" onclick="shareCurrentVideo()">
+                  🔗 Compartilhar
+                </button>
+                <button class="action-btn report-btn" onclick="reportCurrentVideo()" title="Denunciar violação de direitos ou regras">
+                  🚩 Denunciar
+                </button>
+              </div>
+            </div>
+
+            <div class="player-description" id="playerDescription"></div>
+          </div>
+        </div>
+
+        <!-- COMMENTS SIDEBAR -->
+        <div class="player-comments-col">
+          <div class="comments-header">
+            <h3>Comentários <span id="commentsCount">(0)</span></h3>
+          </div>
+
+          <div class="comments-list" id="commentsList"></div>
+
+          <form class="comment-form" onsubmit="submitComment(event)">
+            <input type="text" id="commentInput" placeholder="Adicione um comentário como @voce_criador..." required />
+            <button type="submit">Enviar</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- UPLOAD / CREATE POST MODAL -->
+  <div class="modal-overlay hidden" id="uploadModal" onclick="closeModalOnBg(event, 'uploadModal')">
+    <div class="upload-dialog">
+      <div class="upload-header">
+        <h2>Publicar Novo Vídeo</h2>
+        <button class="modal-close static" onclick="closeUploadModal()">✕</button>
+      </div>
+
+      <form id="uploadForm" onsubmit="handlePublishVideo(event)">
+        <div class="upload-body">
+          <div class="file-drop-area" id="dropArea">
+            <input type="file" id="videoFileInput" accept="video/*" onchange="previewSelectedVideo(event)" />
+            <div id="dropPlaceholder">
+              <div class="upload-icon">🎬</div>
+              <p><strong>Clique para selecionar um vídeo</strong> do seu PC ou celular</p>
+              <span>MP4, WebM ou MOV • Ou use um vídeo de demonstração abaixo</span>
+            </div>
+            <video id="uploadPreviewVideo" class="hidden" controls muted></video>
+          </div>
+
+          <div class="sample-picker">
+            <span>Sem arquivo agora? Testar com amostra:</span>
+            <button type="button" class="sample-btn" onclick="useSampleVideo('https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4')">Amostra Ação</button>
+            <button type="button" class="sample-btn" onclick="useSampleVideo('https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4')">Amostra Vlog</button>
+          </div>
+
+          <div class="form-group">
+            <label for="postTitle">Título do Vídeo *</label>
+            <input type="text" id="postTitle" placeholder="Ex: Fazendo um beat de PluggnB no FL Studio do zero" required />
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="postFormat">Formato</label>
+              <select id="postFormat">
+                <option value="horizontal">Vídeo Horizontal (16:9 - Estilo YouTube)</option>
+                <option value="vertical">Clip Vertical (9:16 - Estilo Reels/Shorts)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="postCategory">Categoria</label>
+              <select id="postCategory">
+                <option value="Música & Beats">Música & Beats</option>
+                <option value="Games">Games</option>
+                <option value="Tecnologia">Tecnologia</option>
+                <option value="Vlogs">Vlogs</option>
+                <option value="Esportes">Esportes</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="postTags">Descrição & Hashtags</label>
+            <textarea id="postTags" rows="2" placeholder="Conte sobre seu vídeo... #flstudio #beats #setup"></textarea>
+          </div>
+
+          <label class="terms-check">
+            <input type="checkbox" required checked />
+            <span>Declaro que sou o autor deste conteúdo ou possuo autorização para publicá-lo (Marco Civil / Direitos Autorais).</span>
+          </label>
+        </div>
+
+        <div class="upload-footer">
+          <button type="button" class="btn-cancel" onclick="closeUploadModal()">Cancelar</button>
+          <button type="submit" class="btn-publish">Publicar Agora</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="script.js"></script>
+</body>
+</html>
