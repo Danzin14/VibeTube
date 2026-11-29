@@ -7,66 +7,150 @@ let selectedCategory = 'Todos';
 let currentVideoId = null;
 let pendingVideoUrl = '';
 let selectedFile = null;
+let authMode = 'login';
+let currentUser = null;
 
-let currentUserHandle = localStorage.getItem('vibetube_handle') || '@voce_criador';
-const followedCreators = new Set(JSON.parse(localStorage.getItem('vibetube_following') || '["@danzzz_beats"]'));
+const followedCreators = new Set(JSON.parse(localStorage.getItem('vibetube_following') || '[]'));
 const likedVideoIds = new Set(JSON.parse(localStorage.getItem('vibetube_likes') || '[]'));
 
-const fallbackVideos = [
-  {
-    id: 'demo-1',
-    title: 'Criando Beat PluggnB Melódico no FL Studio 24 do Zero',
-    creator: '@danzzz_beats',
-    avatar: 'DZ',
-    avatar_bg: 'linear-gradient(135deg, #ff2e63, #7c3aed)',
-    category: 'Música & Beats',
-    format: 'horizontal',
-    duration: '08:42',
-    views: '14,2 mil',
-    timeAgo: 'em destaque',
-    likes: 1280,
-    video_url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
-    description: 'Mostrando o processo completo de melodias no ZENOLOGY, 808 grave e mixagem limpa. #flstudio #pluggnb #beats',
-    comments: [
-      { author: '@lucas_prod', text: 'Esse timbre de synth ficou absurdo demais!', time: 'há 45 min' }
-    ]
-  },
-  {
-    id: 'demo-2',
-    title: 'Melhores Jogadas & Gols no eFootball 27 — Modo Competitivo',
-    creator: '@spfc_gamer',
-    avatar: 'SG',
-    avatar_bg: 'linear-gradient(135deg, #ef4444, #111827)',
-    category: 'Games',
-    format: 'horizontal',
-    duration: '12:15',
-    views: '29,8 mil',
-    timeAgo: 'em destaque',
-    likes: 2410,
-    video_url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4',
-    description: 'Compilado das melhores partidas da semana jogando no controle. #efootball #gaming',
-    comments: []
+let videos = [];
+
+function getUserHandle() {
+  if (!currentUser) return null;
+  const metaHandle = currentUser.user_metadata?.handle;
+  if (metaHandle) {
+    return metaHandle.startsWith('@') ? metaHandle : '@' + metaHandle;
   }
-];
-
-let videos = [...fallbackVideos];
-
-function updateUserUI() {
-  document.getElementById('navUserHandle').textContent = currentUserHandle;
-  const clean = currentUserHandle.replace('@', '').toUpperCase();
-  document.getElementById('navUserAvatar').textContent = clean.slice(0, 2) || 'VC';
-  const postCreatorInput = document.getElementById('postCreator');
-  if (postCreatorInput) postCreatorInput.value = currentUserHandle;
+  const emailPrefix = (currentUser.email || 'criador').split('@')[0];
+  return '@' + emailPrefix;
 }
 
-function changeCreatorName() {
-  const novo = prompt('Digite seu @arroba de criador (ex: @danzzz):', currentUserHandle);
-  if (novo && novo.trim()) {
-    currentUserHandle = novo.trim().startsWith('@') ? novo.trim() : '@' + novo.trim();
-    localStorage.setItem('vibetube_handle', currentUserHandle);
-    updateUserUI();
-    showToast(`Perfil atualizado para ${currentUserHandle}`);
+function updateAuthUI() {
+  const btnOpenAuth = document.getElementById('btnOpenAuth');
+  const loggedPill = document.getElementById('loggedUserPill');
+  const postCreatorInput = document.getElementById('postCreator');
+
+  if (currentUser) {
+    const handle = getUserHandle();
+    btnOpenAuth.classList.add('hidden');
+    loggedPill.classList.remove('hidden');
+    document.getElementById('navUserHandle').textContent = handle;
+    const clean = handle.replace('@', '').toUpperCase();
+    document.getElementById('navUserAvatar').textContent = clean.slice(0, 2) || 'VC';
+    if (postCreatorInput) postCreatorInput.value = handle;
+  } else {
+    btnOpenAuth.classList.remove('hidden');
+    loggedPill.classList.add('hidden');
+    if (postCreatorInput) postCreatorInput.value = '';
   }
+  renderAll();
+}
+
+async function initAuth() {
+  const { data: { session } } = await db.auth.getSession();
+  currentUser = session?.user || null;
+  updateAuthUI();
+
+  db.auth.onAuthStateChange((_event, session) => {
+    currentUser = session?.user || null;
+    updateAuthUI();
+  });
+}
+
+function openAuthModal(mode = 'login') {
+  setAuthMode(mode);
+  document.getElementById('authFeedbackMsg').textContent = '';
+  document.getElementById('authModal').classList.remove('hidden');
+}
+
+function closeAuthModal() {
+  document.getElementById('authModal').classList.add('hidden');
+  document.getElementById('authForm').reset();
+  document.getElementById('authFeedbackMsg').textContent = '';
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const isSignup = mode === 'signup';
+  document.getElementById('authModalTitle').textContent = isSignup ? 'Criar Conta no VibeTube' : 'Entrar no VibeTube';
+  document.getElementById('authSubmitBtn').textContent = isSignup ? 'Cadastrar e Entrar' : 'Entrar';
+  document.getElementById('signupHandleGroup').classList.toggle('hidden', !isSignup);
+  document.getElementById('authHandle').required = isSignup;
+
+  document.getElementById('authModeLoginBtn').classList.toggle('active', !isSignup);
+  document.getElementById('authModeSignupBtn').classList.toggle('active', isSignup);
+  document.getElementById('authFeedbackMsg').textContent = '';
+}
+
+async function handleAuthSubmit(e) {
+  e.preventDefault();
+  const email = document.getElementById('authEmail').value.trim();
+  const password = document.getElementById('authPassword').value;
+  const feedback = document.getElementById('authFeedbackMsg');
+  const submitBtn = document.getElementById('authSubmitBtn');
+
+  feedback.textContent = '';
+  submitBtn.disabled = true;
+  submitBtn.textContent = authMode === 'signup' ? 'Criando conta...' : 'Entrando...';
+
+  try {
+    if (authMode === 'signup') {
+      let rawHandle = document.getElementById('authHandle').value.trim();
+      if (!rawHandle) {
+        feedback.textContent = 'Escolha um @arroba de criador.';
+        return;
+      }
+      if (!rawHandle.startsWith('@')) rawHandle = '@' + rawHandle;
+
+      const { data, error } = await db.auth.signUp({
+        email,
+        password,
+        options: {
+          data: { handle: rawHandle }
+        }
+      });
+
+      if (error) {
+        feedback.textContent = 'Erro ao cadastrar: ' + error.message;
+        return;
+      }
+
+      if (data.session) {
+        closeAuthModal();
+        showToast(`Bem-vindo ao VibeTube, ${rawHandle}!`);
+      } else {
+        feedback.style.color = '#86efac';
+        feedback.textContent = 'Conta criada! Se a confirmação por e-mail estiver ativa no Supabase, verifique sua caixa de entrada ou faça login.';
+      }
+    } else {
+      const { error } = await db.auth.signInWithPassword({ email, password });
+      if (error) {
+        feedback.textContent = 'E-mail ou senha inválidos.';
+        return;
+      }
+      closeAuthModal();
+      showToast('Login realizado com sucesso!');
+    }
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = authMode === 'signup' ? 'Cadastrar e Entrar' : 'Entrar';
+  }
+}
+
+async function handleLogout() {
+  await db.auth.signOut();
+  currentUser = null;
+  updateAuthUI();
+  showToast('Você saiu da sua conta.');
+}
+
+function handlePostClick() {
+  if (!currentUser) {
+    showToast('Faça login ou crie uma conta para postar vídeos.');
+    openAuthModal('login');
+    return;
+  }
+  openUploadModal();
 }
 
 function formatTimeAgo(dateStr) {
@@ -95,13 +179,12 @@ async function loadVideosFromSupabase() {
       return;
     }
 
-    const dbVideos = (data || []).map(row => ({
+    videos = (data || []).map(row => ({
       ...row,
       timeAgo: formatTimeAgo(row.created_at),
       comments: Array.isArray(row.comments) ? row.comments : []
     }));
 
-    videos = [...dbVideos, ...fallbackVideos];
     renderAll();
   } catch (err) {
     console.error(err);
@@ -156,19 +239,29 @@ function getFilteredVideos(onlyVertical = false) {
   });
 }
 
+function isOwner(video) {
+  if (!currentUser) return false;
+  if (video.user_id && currentUser.id) {
+    return video.user_id === currentUser.id;
+  }
+  const handle = getUserHandle();
+  return handle && (video.creator || '').trim().toLowerCase() === handle.trim().toLowerCase();
+}
+
 function renderFeed() {
   const grid = document.getElementById('videoGrid');
   const list = getFilteredVideos(false);
   document.getElementById('videoCount').textContent = `${list.length} ${list.length === 1 ? 'vídeo' : 'vídeos'}`;
 
   if (list.length === 0) {
-    grid.innerHTML = `<p style="color: var(--text-secondary); grid-column: 1/-1; padding: 30px 0;">Nenhum vídeo encontrado para este filtro.</p>`;
+    grid.innerHTML = `<p style="color: var(--text-secondary); grid-column: 1/-1; padding: 30px 0;">Nenhum vídeo publicado ainda. Faça login e clique em <strong>+ Postar Vídeo</strong> para publicar o primeiro!</p>`;
     return;
   }
 
   grid.innerHTML = list.map(v => {
     const isFollowing = followedCreators.has(v.creator);
     const isLiked = likedVideoIds.has(String(v.id));
+    const canDelete = isOwner(v);
     return `
       <article class="video-card">
         <div class="thumb-wrap" onclick="openPlayerModal('${v.id}')">
@@ -183,9 +276,10 @@ function renderFeed() {
               <h3 class="card-title" onclick="openPlayerModal('${v.id}')">${v.title}</h3>
               <div class="card-creator-row">
                 <span class="creator-tag">${v.creator}</span>
-                <button class="mini-follow ${isFollowing ? 'following' : ''}" onclick="toggleFollow('${v.creator}')">
-                  ${isFollowing ? 'Seguindo' : 'Seguir'}
-                </button>
+                ${canDelete
+        ? `<button class="mini-follow" style="border-color:#ef4444;color:#fca5a5;" onclick="deleteVideo('${v.id}')" title="Apagar vídeo permanentemente">🗑️ Apagar</button>`
+        : `<button class="mini-follow ${isFollowing ? 'following' : ''}" onclick="toggleFollow('${v.creator}')">${isFollowing ? 'Seguindo' : 'Seguir'}</button>`
+      }
               </div>
             </div>
           </div>
@@ -207,36 +301,45 @@ function renderClips() {
   const list = getFilteredVideos(true);
 
   if (list.length === 0) {
-    feed.innerHTML = `<p style="color: var(--text-secondary); text-align: center;">Nenhum clip vertical encontrado. Poste um vídeo no formato 9:16!</p>`;
+    feed.innerHTML = `<p style="color: var(--text-secondary); text-align: center;">Nenhum clip vertical publicado ainda. Poste um vídeo no formato 9:16!</p>`;
     return;
   }
 
-  feed.innerHTML = list.map(v => `
-    <div class="clip-card">
-      <video src="${v.video_url}" controls loop playsinline></video>
-      <div class="clip-overlay">
-        <div class="clip-info">
-          <span class="badge-format" style="position:static;">${v.creator}</span>
-          <h3>${v.title}</h3>
-          <p>${v.description || ''}</p>
-        </div>
-        <div class="clip-sidebar">
-          <button class="clip-action" onclick="toggleLike('${v.id}')">
-            ❤️
-            <span>${v.likes || 0}</span>
-          </button>
-          <button class="clip-action" onclick="openPlayerModal('${v.id}')">
-            💬
-            <span>${(v.comments || []).length}</span>
-          </button>
-          <button class="clip-action" onclick="showToast('Link do clip copiado!')">
-            🔗
-            <span>Enviar</span>
-          </button>
+  feed.innerHTML = list.map(v => {
+    const canDelete = isOwner(v);
+    return `
+      <div class="clip-card">
+        <video src="${v.video_url}" controls loop playsinline></video>
+        <div class="clip-overlay">
+          <div class="clip-info">
+            <span class="badge-format" style="position:static;">${v.creator}</span>
+            <h3>${v.title}</h3>
+            <p>${v.description || ''}</p>
+          </div>
+          <div class="clip-sidebar">
+            <button class="clip-action" onclick="toggleLike('${v.id}')">
+              ❤️
+              <span>${v.likes || 0}</span>
+            </button>
+            <button class="clip-action" onclick="openPlayerModal('${v.id}')">
+              💬
+              <span>${(v.comments || []).length}</span>
+            </button>
+            <button class="clip-action" onclick="showToast('Link do clip copiado!')">
+              🔗
+              <span>Enviar</span>
+            </button>
+            ${canDelete ? `
+              <button class="clip-action" style="border-color:#ef4444;color:#fca5a5;" onclick="deleteVideo('${v.id}')" title="Apagar clip">
+                🗑️
+                <span>Apagar</span>
+              </button>
+            ` : ''}
+          </div>
         </div>
       </div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
 }
 
 function renderAll() {
@@ -245,6 +348,44 @@ function renderAll() {
   } else {
     renderFeed();
   }
+}
+
+async function deleteVideo(id) {
+  if (!currentUser) {
+    openAuthModal('login');
+    return;
+  }
+  const strId = String(id);
+  const video = videos.find(v => String(v.id) === strId);
+  if (!video || !isOwner(video)) return;
+
+  if (!confirm(`Tem certeza que deseja apagar "${video.title}" permanentemente?`)) {
+    return;
+  }
+
+  showToast('Apagando vídeo...');
+
+  const marker = '/storage/v1/object/public/videos/';
+  if (video.video_url && video.video_url.includes(marker)) {
+    const filePath = decodeURIComponent(video.video_url.split(marker)[1].split('?')[0]);
+    if (filePath) {
+      await db.storage.from('videos').remove([filePath]);
+    }
+  }
+
+  const { error: dbErr } = await db.from('videos').delete().eq('id', video.id);
+  if (dbErr) {
+    alert('Erro ao apagar vídeo do banco de dados: ' + dbErr.message);
+    return;
+  }
+
+  if (String(currentVideoId) === strId) {
+    closePlayerModal();
+  }
+
+  videos = videos.filter(v => String(v.id) !== strId);
+  renderAll();
+  showToast('Vídeo apagado do banco e do Storage!');
 }
 
 async function toggleLike(id) {
@@ -265,9 +406,7 @@ async function toggleLike(id) {
   renderAll();
   if (String(currentVideoId) === strId) updatePlayerModalUI(video);
 
-  if (!strId.startsWith('demo-')) {
-    await db.from('videos').update({ likes: video.likes }).eq('id', video.id);
-  }
+  await db.from('videos').update({ likes: video.likes }).eq('id', video.id);
 }
 
 function toggleFollow(creator) {
@@ -316,6 +455,24 @@ function updatePlayerModalUI(video) {
   followBtn.textContent = isFollowing ? 'Seguindo' : 'Seguir';
   followBtn.classList.toggle('following', isFollowing);
 
+  const actionsBar = document.querySelector('.action-buttons');
+  let playerDelBtn = document.getElementById('playerDeleteBtn');
+  if (isOwner(video)) {
+    if (!playerDelBtn) {
+      playerDelBtn = document.createElement('button');
+      playerDelBtn.id = 'playerDeleteBtn';
+      playerDelBtn.className = 'action-btn';
+      playerDelBtn.style.borderColor = '#ef4444';
+      playerDelBtn.style.color = '#fca5a5';
+      playerDelBtn.innerHTML = '🗑️ Apagar';
+      actionsBar.appendChild(playerDelBtn);
+    }
+    playerDelBtn.onclick = () => deleteVideo(video.id);
+    playerDelBtn.classList.remove('hidden');
+  } else if (playerDelBtn) {
+    playerDelBtn.classList.add('hidden');
+  }
+
   const comments = video.comments || [];
   document.getElementById('commentsCount').textContent = `(${comments.length})`;
   const listEl = document.getElementById('commentsList');
@@ -343,6 +500,12 @@ function toggleFollowCurrent() {
 
 async function submitComment(e) {
   e.preventDefault();
+  if (!currentUser) {
+    showToast('Entre na sua conta para comentar.');
+    openAuthModal('login');
+    return;
+  }
+
   const input = document.getElementById('commentInput');
   const text = input.value.trim();
   if (!text || currentVideoId === null) return;
@@ -352,7 +515,7 @@ async function submitComment(e) {
 
   const updatedComments = [
     {
-      author: currentUserHandle,
+      author: getUserHandle(),
       text,
       time: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
     },
@@ -364,16 +527,14 @@ async function submitComment(e) {
   updatePlayerModalUI(video);
   renderAll();
 
-  if (!String(video.id).startsWith('demo-')) {
-    const { error } = await db
-      .from('videos')
-      .update({ comments: updatedComments })
-      .eq('id', video.id);
+  const { error } = await db
+    .from('videos')
+    .update({ comments: updatedComments })
+    .eq('id', video.id);
 
-    if (error) {
-      showToast('Erro ao salvar comentário no banco.');
-      return;
-    }
+  if (error) {
+    showToast('Erro ao salvar comentário no banco.');
+    return;
   }
   showToast('Comentário publicado e salvo!');
 }
@@ -397,7 +558,11 @@ function closePlayerModal() {
 
 /* UPLOAD MODAL */
 function openUploadModal() {
-  updateUserUI();
+  if (!currentUser) {
+    openAuthModal('login');
+    return;
+  }
+  document.getElementById('postCreator').value = getUserHandle();
   document.getElementById('uploadModal').classList.remove('hidden');
 }
 
@@ -434,28 +599,34 @@ function showPreviewPlayer(url) {
 
 async function handlePublishVideo(e) {
   e.preventDefault();
+  if (!currentUser) {
+    openAuthModal('login');
+    return;
+  }
+
   const submitBtn = document.getElementById('btnPublishSubmit');
   submitBtn.disabled = true;
   submitBtn.textContent = 'Enviando vídeo...';
 
   try {
-    let creatorInput = document.getElementById('postCreator').value.trim() || currentUserHandle;
-    if (!creatorInput.startsWith('@')) creatorInput = '@' + creatorInput;
-    currentUserHandle = creatorInput;
-    localStorage.setItem('vibetube_handle', currentUserHandle);
-    updateUserUI();
-
+    const creatorHandle = getUserHandle();
     const title = document.getElementById('postTitle').value.trim();
     const format = document.getElementById('postFormat').value;
     const category = document.getElementById('postCategory').value;
     const description = document.getElementById('postTags').value.trim() || 'Publicado na comunidade VibeTube.';
 
-    let finalVideoUrl = pendingVideoUrl || 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4';
+    if (!selectedFile && !pendingVideoUrl) {
+      alert('Selecione um arquivo de vídeo do seu dispositivo antes de publicar.');
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Publicar Agora';
+      return;
+    }
 
-    // Se o usuário escolheu um arquivo real do PC/celular, sobe para o bucket 'videos' do Supabase Storage
+    let finalVideoUrl = pendingVideoUrl;
+
     if (selectedFile) {
       const ext = selectedFile.name.split('.').pop() || 'mp4';
-      const fileName = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const fileName = `${currentUser.id}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
 
       const { error: uploadError } = await db.storage
         .from('videos')
@@ -465,7 +636,7 @@ async function handlePublishVideo(e) {
         });
 
       if (uploadError) {
-        alert('Erro ao enviar o arquivo para o Storage do Supabase: ' + uploadError.message + '\n\nVerifique se você criou o bucket público chamado "videos" e liberou as Policies no Storage.');
+        alert('Erro ao enviar o arquivo para o Storage do Supabase: ' + uploadError.message);
         submitBtn.disabled = false;
         submitBtn.textContent = 'Publicar Agora';
         return;
@@ -475,13 +646,14 @@ async function handlePublishVideo(e) {
       finalVideoUrl = publicData.publicUrl;
     }
 
-    const avatarLetters = creatorInput.replace('@', '').toUpperCase().slice(0, 2) || 'VC';
+    const avatarLetters = creatorHandle.replace('@', '').toUpperCase().slice(0, 2) || 'VC';
 
-    const { data: insertedRows, error: insertError } = await db
+    const { error: insertError } = await db
       .from('videos')
       .insert([{
+        user_id: currentUser.id,
         title,
-        creator: creatorInput,
+        creator: creatorHandle,
         avatar: avatarLetters,
         avatar_bg: 'linear-gradient(135deg, #3b82f6, #8b5cf6)',
         category,
@@ -492,11 +664,10 @@ async function handlePublishVideo(e) {
         video_url: finalVideoUrl,
         description,
         comments: []
-      }])
-      .select();
+      }]);
 
     if (insertError) {
-      alert('Erro ao salvar no banco de dados: ' + insertError.message + '\n\nVerifique se você executou o comando SQL de criação da tabela "videos".');
+      alert('Erro ao salvar no banco de dados: ' + insertError.message);
       submitBtn.disabled = false;
       submitBtn.textContent = 'Publicar Agora';
       return;
@@ -516,6 +687,7 @@ function closeModalOnBg(event, modalId) {
   if (event.target.id === modalId) {
     if (modalId === 'playerModal') closePlayerModal();
     if (modalId === 'uploadModal') closeUploadModal();
+    if (modalId === 'authModal') closeAuthModal();
   }
 }
 
@@ -527,5 +699,5 @@ function showToast(msg) {
   window._toastTimer = setTimeout(() => toast.classList.add('hidden'), 3200);
 }
 
-updateUserUI();
+initAuth();
 loadVideosFromSupabase();
