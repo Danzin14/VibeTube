@@ -5,10 +5,14 @@ const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 let currentTab = 'feed';
 let selectedCategory = 'Todos';
 let currentVideoId = null;
+let editingVideoId = null;
 let pendingVideoUrl = '';
 let selectedFile = null;
 let selectedThumbFile = null;
 let pendingThumbUrl = '';
+let editSelectedThumbFile = null;
+let editPendingThumbUrl = '';
+let editRemoveThumbFlag = false;
 let authMode = 'login';
 let currentUser = null;
 
@@ -263,7 +267,7 @@ function renderFeed() {
   grid.innerHTML = list.map(v => {
     const isFollowing = followedCreators.has(v.creator);
     const isLiked = likedVideoIds.has(String(v.id));
-    const canDelete = isOwner(v);
+    const canManage = isOwner(v);
     const mediaHtml = v.thumbnail_url
       ? `<img src="${v.thumbnail_url}" alt="${v.title}" style="width:100%;height:100%;object-fit:cover;display:block;" />`
       : `<video src="${v.video_url}" muted preload="metadata"></video>`;
@@ -282,8 +286,11 @@ function renderFeed() {
               <h3 class="card-title" onclick="openPlayerModal('${v.id}')">${v.title}</h3>
               <div class="card-creator-row">
                 <span class="creator-tag">${v.creator}</span>
-                ${canDelete
-        ? `<button class="mini-follow" style="border-color:#ef4444;color:#fca5a5;" onclick="deleteVideo('${v.id}')" title="Apagar vídeo permanentemente">🗑️ Apagar</button>`
+                ${canManage
+        ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">
+                      <button class="mini-follow" style="border-color:#60a5fa;color:#bfdbfe;" onclick="openEditModal('${v.id}')" title="Editar título, descrição e capa">✏️ Editar</button>
+                      <button class="mini-follow" style="border-color:#ef4444;color:#fca5a5;" onclick="deleteVideo('${v.id}')" title="Apagar vídeo permanentemente">🗑️ Apagar</button>
+                    </div>`
         : `<button class="mini-follow ${isFollowing ? 'following' : ''}" onclick="toggleFollow('${v.creator}')">${isFollowing ? 'Seguindo' : 'Seguir'}</button>`
       }
               </div>
@@ -312,7 +319,7 @@ function renderClips() {
   }
 
   feed.innerHTML = list.map(v => {
-    const canDelete = isOwner(v);
+    const canManage = isOwner(v);
     const posterAttr = v.thumbnail_url ? `poster="${v.thumbnail_url}"` : '';
     return `
       <div class="clip-card">
@@ -336,7 +343,11 @@ function renderClips() {
               🔗
               <span>Enviar</span>
             </button>
-            ${canDelete ? `
+            ${canManage ? `
+              <button class="clip-action" style="border-color:#60a5fa;color:#bfdbfe;" onclick="openEditModal('${v.id}')" title="Editar clip">
+                ✏️
+                <span>Editar</span>
+              </button>
               <button class="clip-action" style="border-color:#ef4444;color:#fca5a5;" onclick="deleteVideo('${v.id}')" title="Apagar clip">
                 🗑️
                 <span>Apagar</span>
@@ -354,6 +365,171 @@ function renderAll() {
     renderClips();
   } else {
     renderFeed();
+  }
+}
+
+/* EDIT VIDEO MODAL */
+function openEditModal(id) {
+  if (!currentUser) {
+    openAuthModal('login');
+    return;
+  }
+  const video = videos.find(v => String(v.id) === String(id));
+  if (!video || !isOwner(video)) return;
+
+  editingVideoId = video.id;
+  editSelectedThumbFile = null;
+  editRemoveThumbFlag = false;
+  if (editPendingThumbUrl) {
+    URL.revokeObjectURL(editPendingThumbUrl);
+    editPendingThumbUrl = '';
+  }
+
+  document.getElementById('editTitle').value = video.title || '';
+  document.getElementById('editCategory').value = video.category || 'Música & Beats';
+  document.getElementById('editDescription').value = video.description || '';
+  document.getElementById('editThumbFileInput').value = '';
+
+  const thumbWrap = document.getElementById('editCurrentThumbWrap');
+  const thumbImg = document.getElementById('editPreviewThumb');
+  const removeBtn = document.getElementById('btnRemoveExistingThumb');
+
+  if (video.thumbnail_url) {
+    thumbImg.src = video.thumbnail_url;
+    thumbWrap.classList.remove('hidden');
+    thumbWrap.style.display = 'flex';
+    removeBtn.classList.remove('hidden');
+  } else {
+    thumbImg.src = '';
+    thumbWrap.classList.add('hidden');
+    thumbWrap.style.display = 'none';
+  }
+
+  document.getElementById('editModal').classList.remove('hidden');
+}
+
+function closeEditModal() {
+  document.getElementById('editModal').classList.add('hidden');
+  document.getElementById('editForm').reset();
+  editingVideoId = null;
+  editSelectedThumbFile = null;
+  editRemoveThumbFlag = false;
+  if (editPendingThumbUrl) {
+    URL.revokeObjectURL(editPendingThumbUrl);
+    editPendingThumbUrl = '';
+  }
+}
+
+function previewEditThumbnail(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  editSelectedThumbFile = file;
+  editRemoveThumbFlag = false;
+  if (editPendingThumbUrl) URL.revokeObjectURL(editPendingThumbUrl);
+  editPendingThumbUrl = URL.createObjectURL(file);
+
+  const thumbWrap = document.getElementById('editCurrentThumbWrap');
+  const thumbImg = document.getElementById('editPreviewThumb');
+  thumbImg.src = editPendingThumbUrl;
+  thumbWrap.classList.remove('hidden');
+  thumbWrap.style.display = 'flex';
+  document.getElementById('btnRemoveExistingThumb').classList.remove('hidden');
+}
+
+function markRemoveEditThumbnail() {
+  editSelectedThumbFile = null;
+  editRemoveThumbFlag = true;
+  if (editPendingThumbUrl) {
+    URL.revokeObjectURL(editPendingThumbUrl);
+    editPendingThumbUrl = '';
+  }
+  document.getElementById('editThumbFileInput').value = '';
+  const thumbWrap = document.getElementById('editCurrentThumbWrap');
+  thumbWrap.classList.add('hidden');
+  thumbWrap.style.display = 'none';
+  showToast('Capa marcada para remoção ao salvar.');
+}
+
+async function handleSaveEditVideo(e) {
+  e.preventDefault();
+  if (!currentUser || editingVideoId === null) return;
+
+  const video = videos.find(v => String(v.id) === String(editingVideoId));
+  if (!video || !isOwner(video)) return;
+
+  const submitBtn = document.getElementById('btnSaveEditSubmit');
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Salvando...';
+
+  try {
+    const newTitle = document.getElementById('editTitle').value.trim();
+    const newCategory = document.getElementById('editCategory').value;
+    const newDescription = document.getElementById('editDescription').value.trim();
+
+    let updatedThumbUrl = video.thumbnail_url || null;
+    const marker = '/storage/v1/object/public/videos/';
+
+    if (editSelectedThumbFile) {
+      const thumbExt = editSelectedThumbFile.name.split('.').pop() || 'jpg';
+      const thumbName = `${currentUser.id}/thumb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${thumbExt}`;
+
+      const { error: uploadErr } = await db.storage
+        .from('videos')
+        .upload(thumbName, editSelectedThumbFile, {
+          cacheControl: '3600',
+          upsert: false
+        });
+
+      if (uploadErr) {
+        alert('Erro ao enviar a nova capa: ' + uploadErr.message);
+        return;
+      }
+
+      if (video.thumbnail_url && video.thumbnail_url.includes(marker)) {
+        const oldPath = decodeURIComponent(video.thumbnail_url.split(marker)[1].split('?')[0]);
+        if (oldPath) await db.storage.from('videos').remove([oldPath]);
+      }
+
+      const { data: pubData } = db.storage.from('videos').getPublicUrl(thumbName);
+      updatedThumbUrl = pubData.publicUrl;
+    } else if (editRemoveThumbFlag && video.thumbnail_url) {
+      if (video.thumbnail_url.includes(marker)) {
+        const oldPath = decodeURIComponent(video.thumbnail_url.split(marker)[1].split('?')[0]);
+        if (oldPath) await db.storage.from('videos').remove([oldPath]);
+      }
+      updatedThumbUrl = null;
+    }
+
+    const { error: updateErr } = await db
+      .from('videos')
+      .update({
+        title: newTitle,
+        category: newCategory,
+        description: newDescription,
+        thumbnail_url: updatedThumbUrl
+      })
+      .eq('id', video.id);
+
+    if (updateErr) {
+      alert('Erro ao salvar alterações no banco: ' + updateErr.message);
+      return;
+    }
+
+    video.title = newTitle;
+    video.category = newCategory;
+    video.description = newDescription;
+    video.thumbnail_url = updatedThumbUrl;
+
+    if (String(currentVideoId) === String(video.id)) {
+      updatePlayerModalUI(video);
+    }
+
+    closeEditModal();
+    renderAll();
+    showToast('Vídeo atualizado com sucesso!');
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Salvar Alterações';
   }
 }
 
@@ -476,8 +652,22 @@ function updatePlayerModalUI(video) {
   followBtn.classList.toggle('following', isFollowing);
 
   const actionsBar = document.querySelector('.action-buttons');
+  let playerEditBtn = document.getElementById('playerEditBtn');
   let playerDelBtn = document.getElementById('playerDeleteBtn');
+
   if (isOwner(video)) {
+    if (!playerEditBtn) {
+      playerEditBtn = document.createElement('button');
+      playerEditBtn.id = 'playerEditBtn';
+      playerEditBtn.className = 'action-btn';
+      playerEditBtn.style.borderColor = '#60a5fa';
+      playerEditBtn.style.color = '#bfdbfe';
+      playerEditBtn.innerHTML = '✏️ Editar';
+      actionsBar.appendChild(playerEditBtn);
+    }
+    playerEditBtn.onclick = () => openEditModal(video.id);
+    playerEditBtn.classList.remove('hidden');
+
     if (!playerDelBtn) {
       playerDelBtn = document.createElement('button');
       playerDelBtn.id = 'playerDeleteBtn';
@@ -489,8 +679,9 @@ function updatePlayerModalUI(video) {
     }
     playerDelBtn.onclick = () => deleteVideo(video.id);
     playerDelBtn.classList.remove('hidden');
-  } else if (playerDelBtn) {
-    playerDelBtn.classList.add('hidden');
+  } else {
+    if (playerEditBtn) playerEditBtn.classList.add('hidden');
+    if (playerDelBtn) playerDelBtn.classList.add('hidden');
   }
 
   const comments = video.comments || [];
@@ -753,6 +944,7 @@ function closeModalOnBg(event, modalId) {
     if (modalId === 'playerModal') closePlayerModal();
     if (modalId === 'uploadModal') closeUploadModal();
     if (modalId === 'authModal') closeAuthModal();
+    if (modalId === 'editModal') closeEditModal();
   }
 }
 

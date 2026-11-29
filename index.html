@@ -286,6 +286,60 @@
         </div>
     </div>
 
+    <!-- EDIT VIDEO MODAL -->
+    <div class="modal-overlay hidden" id="editModal" onclick="closeModalOnBg(event, 'editModal')">
+        <div class="upload-dialog">
+            <div class="upload-header">
+                <h2>Editar Vídeo Publicado</h2>
+                <button class="modal-close static" onclick="closeEditModal()">✕</button>
+            </div>
+
+            <form id="editForm" onsubmit="handleSaveEditVideo(event)">
+                <div class="upload-body">
+                    <div class="form-group">
+                        <label for="editTitle">Título do Vídeo *</label>
+                        <input type="text" id="editTitle" required />
+                    </div>
+
+                    <div class="form-group">
+                        <label for="editCategory">Categoria</label>
+                        <select id="editCategory">
+                            <option value="Música & Beats">Música & Beats</option>
+                            <option value="Games">Games</option>
+                            <option value="Tecnologia">Tecnologia</option>
+                            <option value="Vlogs">Vlogs</option>
+                            <option value="Esportes">Esportes</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="editDescription">Descrição & Hashtags</label>
+                        <textarea id="editDescription" rows="3"></textarea>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="editThumbFileInput">Capa do Vídeo / Thumbnail (Trocar ou Remover)</label>
+                        <div id="editCurrentThumbWrap" class="hidden"
+                            style="margin-bottom:8px; display:flex; align-items:center; gap:12px;">
+                            <img id="editPreviewThumb" alt="Capa atual"
+                                style="max-height:110px; border-radius:8px; border:1px solid rgba(255,255,255,0.15); object-fit:cover;" />
+                            <button type="button" id="btnRemoveExistingThumb" class="sample-btn"
+                                style="border-color:#ef4444;color:#fca5a5;" onclick="markRemoveEditThumbnail()">Remover
+                                capa</button>
+                        </div>
+                        <input type="file" id="editThumbFileInput" accept="image/*"
+                            onchange="previewEditThumbnail(event)" />
+                    </div>
+                </div>
+
+                <div class="upload-footer">
+                    <button type="button" class="btn-cancel" onclick="closeEditModal()">Cancelar</button>
+                    <button type="submit" class="btn-publish" id="btnSaveEditSubmit">Salvar Alterações</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- TOAST NOTIFICATION -->
     <div class="toast hidden" id="toast"></div>
 
