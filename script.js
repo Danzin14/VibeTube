@@ -1,106 +1,196 @@
+const SUPABASE_URL = 'https://jvfeotcjggknulfwfcnu.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_UxByfjj6Q2WYFHELI0oZlA_LKe1_AAh';
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
 let currentTab = 'feed';
 let selectedCategory = 'Todos';
 let currentVideoId = null;
 let pendingVideoUrl = '';
+let selectedFile = null;
+let authMode = 'login';
+let currentUser = null;
 
-const followedCreators = new Set(['@danzzz_beats']);
+const followedCreators = new Set(JSON.parse(localStorage.getItem('vibetube_following') || '[]'));
+const likedVideoIds = new Set(JSON.parse(localStorage.getItem('vibetube_likes') || '[]'));
 
-const videos = [
-  {
-    id: 1,
-    title: 'Criando Beat PluggnB Melódico no FL Studio 24 do Zero',
-    creator: '@danzzz_beats',
-    avatar: 'DZ',
-    avatarBg: 'linear-gradient(135deg, #ff2e63, #7c3aed)',
-    category: 'Música & Beats',
-    format: 'horizontal',
-    duration: '08:42',
-    views: '14,2 mil',
-    timeAgo: 'há 2 horas',
-    likes: 1280,
-    liked: false,
-    videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
-    description: 'Mostrando o processo completo de melodias no ZENOLOGY, 808 grave e mixagem limpa. #flstudio #pluggnb #beats #producaomusical',
-    comments: [
-      { author: '@lucas_prod', text: 'Esse timbre de synth ficou absurdo demais!', time: 'há 45 min' },
-      { author: '@marina_vibe', text: 'Solta esse beat no YouTube ainda hoje!', time: 'há 18 min' }
-    ]
-  },
-  {
-    id: 2,
-    title: 'Melhores Jogadas & Gols no eFootball 27 — Modo Competitivo',
-    creator: '@spfc_gamer',
-    avatar: 'SG',
-    avatarBg: 'linear-gradient(135deg, #ef4444, #111827)',
-    category: 'Games',
-    format: 'horizontal',
-    duration: '12:15',
-    views: '29,8 mil',
-    timeAgo: 'há 5 horas',
-    likes: 2410,
-    liked: false,
-    videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4',
-    description: 'Compilado das melhores partidas da semana jogando no controle. #efootball #gaming #futebolvirtual',
-    comments: [
-      { author: '@rafa_play', text: 'Que golaço de fora da área aos 4 minutos!', time: 'há 2 horas' }
-    ]
-  },
-  {
-    id: 3,
-    title: 'Setup Minimalista 2026: Como Organizei Meu Canto de Estudos e Código',
-    creator: '@dev_frontbr',
-    avatar: 'DF',
-    avatarBg: 'linear-gradient(135deg, #06b6d4, #3b82f6)',
-    category: 'Tecnologia',
-    format: 'horizontal',
-    duration: '06:19',
-    views: '8,4 mil',
-    timeAgo: 'há 1 dia',
-    likes: 930,
-    liked: false,
-    videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
-    description: 'Tour completo pelo meu ambiente de desenvolvimento front-end com VS Code, iluminação ambiente e dicas de produtividade. #setup #programacao #vscode',
-    comments: [
-      { author: '@ana_code', text: 'Ficou muito limpo e organizado!', time: 'há 10 horas' }
-    ]
-  },
-  {
-    id: 4,
-    title: 'Pré-Treino Rápido em 3 Minutos Antes do Trabalho (Banana, Aveia e Creatina)',
-    creator: '@shape_rotina',
-    avatar: 'SR',
-    avatarBg: 'linear-gradient(135deg, #10b981, #059669)',
-    category: 'Esportes',
-    format: 'vertical',
-    duration: '00:58',
-    views: '41,5 mil',
-    timeAgo: 'há 3 horas',
-    likes: 3890,
-    liked: false,
-    videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoy.mp4',
-    description: 'Receita prática e barata para ter energia logo cedo e manter o foco no treino. #fitness #dieta #rotina',
-    comments: [
-      { author: '@pedro_fit', text: 'Tomo exatamente essa mistura todo dia!', time: 'há 1 hora' }
-    ]
-  },
-  {
-    id: 5,
-    title: 'Role Noturno de Moto pela Cidade — Câmera no Capacete 60fps',
-    creator: '@motovlog_bh',
-    avatar: 'MB',
-    avatarBg: 'linear-gradient(135deg, #f59e0b, #d97706)',
-    category: 'Vlogs',
-    format: 'vertical',
-    duration: '00:45',
-    views: '19,1 mil',
-    timeAgo: 'há 6 horas',
-    likes: 1750,
-    liked: false,
-    videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerMeltdowns.mp4',
-    description: 'Testando a nova lente noturna no capacete. #motovlog #vlog #noite',
-    comments: []
+let videos = [];
+
+function getUserHandle() {
+  if (!currentUser) return null;
+  const metaHandle = currentUser.user_metadata?.handle;
+  if (metaHandle) {
+    return metaHandle.startsWith('@') ? metaHandle : '@' + metaHandle;
   }
-];
+  const emailPrefix = (currentUser.email || 'criador').split('@')[0];
+  return '@' + emailPrefix;
+}
+
+function updateAuthUI() {
+  const btnOpenAuth = document.getElementById('btnOpenAuth');
+  const loggedPill = document.getElementById('loggedUserPill');
+  const postCreatorInput = document.getElementById('postCreator');
+
+  if (currentUser) {
+    const handle = getUserHandle();
+    btnOpenAuth.classList.add('hidden');
+    loggedPill.classList.remove('hidden');
+    document.getElementById('navUserHandle').textContent = handle;
+    const clean = handle.replace('@', '').toUpperCase();
+    document.getElementById('navUserAvatar').textContent = clean.slice(0, 2) || 'VC';
+    if (postCreatorInput) postCreatorInput.value = handle;
+  } else {
+    btnOpenAuth.classList.remove('hidden');
+    loggedPill.classList.add('hidden');
+    if (postCreatorInput) postCreatorInput.value = '';
+  }
+  renderAll();
+}
+
+async function initAuth() {
+  const { data: { session } } = await db.auth.getSession();
+  currentUser = session?.user || null;
+  updateAuthUI();
+
+  db.auth.onAuthStateChange((_event, session) => {
+    currentUser = session?.user || null;
+    updateAuthUI();
+  });
+}
+
+function openAuthModal(mode = 'login') {
+  setAuthMode(mode);
+  document.getElementById('authFeedbackMsg').textContent = '';
+  document.getElementById('authModal').classList.remove('hidden');
+}
+
+function closeAuthModal() {
+  document.getElementById('authModal').classList.add('hidden');
+  document.getElementById('authForm').reset();
+  document.getElementById('authFeedbackMsg').textContent = '';
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const isSignup = mode === 'signup';
+  document.getElementById('authModalTitle').textContent = isSignup ? 'Criar Conta no VibeTube' : 'Entrar no VibeTube';
+  document.getElementById('authSubmitBtn').textContent = isSignup ? 'Cadastrar e Entrar' : 'Entrar';
+  document.getElementById('signupHandleGroup').classList.toggle('hidden', !isSignup);
+  document.getElementById('authHandle').required = isSignup;
+
+  document.getElementById('authModeLoginBtn').classList.toggle('active', !isSignup);
+  document.getElementById('authModeSignupBtn').classList.toggle('active', isSignup);
+  document.getElementById('authFeedbackMsg').textContent = '';
+}
+
+async function handleAuthSubmit(e) {
+  e.preventDefault();
+  const email = document.getElementById('authEmail').value.trim();
+  const password = document.getElementById('authPassword').value;
+  const feedback = document.getElementById('authFeedbackMsg');
+  const submitBtn = document.getElementById('authSubmitBtn');
+
+  feedback.textContent = '';
+  submitBtn.disabled = true;
+  submitBtn.textContent = authMode === 'signup' ? 'Criando conta...' : 'Entrando...';
+
+  try {
+    if (authMode === 'signup') {
+      let rawHandle = document.getElementById('authHandle').value.trim();
+      if (!rawHandle) {
+        feedback.textContent = 'Escolha um @arroba de criador.';
+        return;
+      }
+      if (!rawHandle.startsWith('@')) rawHandle = '@' + rawHandle;
+
+      const { data, error } = await db.auth.signUp({
+        email,
+        password,
+        options: {
+          data: { handle: rawHandle }
+        }
+      });
+
+      if (error) {
+        feedback.textContent = 'Erro ao cadastrar: ' + error.message;
+        return;
+      }
+
+      if (data.session) {
+        closeAuthModal();
+        showToast(`Bem-vindo ao VibeTube, ${rawHandle}!`);
+      } else {
+        feedback.style.color = '#86efac';
+        feedback.textContent = 'Conta criada! Se a confirmação por e-mail estiver ativa no Supabase, verifique sua caixa de entrada ou faça login.';
+      }
+    } else {
+      const { error } = await db.auth.signInWithPassword({ email, password });
+      if (error) {
+        feedback.textContent = 'E-mail ou senha inválidos.';
+        return;
+      }
+      closeAuthModal();
+      showToast('Login realizado com sucesso!');
+    }
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = authMode === 'signup' ? 'Cadastrar e Entrar' : 'Entrar';
+  }
+}
+
+async function handleLogout() {
+  await db.auth.signOut();
+  currentUser = null;
+  updateAuthUI();
+  showToast('Você saiu da sua conta.');
+}
+
+function handlePostClick() {
+  if (!currentUser) {
+    showToast('Faça login ou crie uma conta para postar vídeos.');
+    openAuthModal('login');
+    return;
+  }
+  openUploadModal();
+}
+
+function formatTimeAgo(dateStr) {
+  if (!dateStr) return 'agora';
+  const diffSec = Math.floor((Date.now() - new Date(dateStr).getTime()) / 1000);
+  if (diffSec < 60) return 'agora mesmo';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `há ${diffMin} min`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `há ${diffHour} h`;
+  const diffDay = Math.floor(diffHour / 24);
+  return `há ${diffDay} d`;
+}
+
+async function loadVideosFromSupabase() {
+  try {
+    const { data, error } = await db
+      .from('videos')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.error('Erro ao buscar vídeos no Supabase:', error.message);
+      showToast('Aviso: verifique se a tabela videos foi criada no SQL Editor.');
+      renderAll();
+      return;
+    }
+
+    videos = (data || []).map(row => ({
+      ...row,
+      timeAgo: formatTimeAgo(row.created_at),
+      comments: Array.isArray(row.comments) ? row.comments : []
+    }));
+
+    renderAll();
+  } catch (err) {
+    console.error(err);
+    renderAll();
+  }
+}
 
 function switchTab(tab) {
   currentTab = tab;
@@ -140,13 +230,22 @@ function getFilteredVideos(onlyVertical = false) {
     if (!onlyVertical && selectedCategory !== 'Todos' && v.category !== selectedCategory) return false;
 
     if (query) {
-      const matchTitle = v.title.toLowerCase().includes(query);
-      const matchCreator = v.creator.toLowerCase().includes(query);
-      const matchDesc = v.description.toLowerCase().includes(query);
+      const matchTitle = (v.title || '').toLowerCase().includes(query);
+      const matchCreator = (v.creator || '').toLowerCase().includes(query);
+      const matchDesc = (v.description || '').toLowerCase().includes(query);
       return matchTitle || matchCreator || matchDesc;
     }
     return true;
   });
+}
+
+function isOwner(video) {
+  if (!currentUser) return false;
+  if (video.user_id && currentUser.id) {
+    return video.user_id === currentUser.id;
+  }
+  const handle = getUserHandle();
+  return handle && (video.creator || '').trim().toLowerCase() === handle.trim().toLowerCase();
 }
 
 function renderFeed() {
@@ -155,37 +254,40 @@ function renderFeed() {
   document.getElementById('videoCount').textContent = `${list.length} ${list.length === 1 ? 'vídeo' : 'vídeos'}`;
 
   if (list.length === 0) {
-    grid.innerHTML = `<p style="color: var(--text-secondary); grid-column: 1/-1; padding: 30px 0;">Nenhum vídeo encontrado para este filtro.</p>`;
+    grid.innerHTML = `<p style="color: var(--text-secondary); grid-column: 1/-1; padding: 30px 0;">Nenhum vídeo publicado ainda. Faça login e clique em <strong>+ Postar Vídeo</strong> para publicar o primeiro!</p>`;
     return;
   }
 
   grid.innerHTML = list.map(v => {
     const isFollowing = followedCreators.has(v.creator);
+    const isLiked = likedVideoIds.has(String(v.id));
+    const canDelete = isOwner(v);
     return `
       <article class="video-card">
-        <div class="thumb-wrap" onclick="openPlayerModal(${v.id})">
-          <video src="${v.videoUrl}" muted preload="metadata"></video>
+        <div class="thumb-wrap" onclick="openPlayerModal('${v.id}')">
+          <video src="${v.video_url}" muted preload="metadata"></video>
           <span class="badge-format">${v.format === 'vertical' ? '📱 CLIP 9:16' : '🎬 VÍDEO'}</span>
-          <span class="badge-duration">${v.duration}</span>
+          <span class="badge-duration">${v.duration || '01:00'}</span>
         </div>
         <div class="card-body">
           <div class="card-top">
-            <div class="avatar-circle" style="background: ${v.avatarBg}">${v.avatar}</div>
+            <div class="avatar-circle" style="background: ${v.avatar_bg || '#7c3aed'}">${v.avatar || 'VC'}</div>
             <div class="card-title-group">
-              <h3 class="card-title" onclick="openPlayerModal(${v.id})">${v.title}</h3>
+              <h3 class="card-title" onclick="openPlayerModal('${v.id}')">${v.title}</h3>
               <div class="card-creator-row">
                 <span class="creator-tag">${v.creator}</span>
-                <button class="mini-follow ${isFollowing ? 'following' : ''}" onclick="toggleFollow('${v.creator}')">
-                  ${isFollowing ? 'Seguindo' : 'Seguir'}
-                </button>
+                ${canDelete
+        ? `<button class="mini-follow" style="border-color:#ef4444;color:#fca5a5;" onclick="deleteVideo('${v.id}')" title="Apagar vídeo permanentemente">🗑️ Apagar</button>`
+        : `<button class="mini-follow ${isFollowing ? 'following' : ''}" onclick="toggleFollow('${v.creator}')">${isFollowing ? 'Seguindo' : 'Seguir'}</button>`
+      }
               </div>
             </div>
           </div>
           <div class="card-footer">
-            <span>${v.views} views • ${v.timeAgo}</span>
+            <span>${v.views || '1'} views • ${v.timeAgo || 'agora'}</span>
             <div class="card-interactions">
-              <button class="${v.liked ? 'liked' : ''}" onclick="toggleLike(${v.id})">❤️ ${v.likes}</button>
-              <button onclick="openPlayerModal(${v.id})">💬 ${v.comments.length}</button>
+              <button class="${isLiked ? 'liked' : ''}" onclick="toggleLike('${v.id}')">❤️ ${v.likes || 0}</button>
+              <button onclick="openPlayerModal('${v.id}')">💬 ${(v.comments || []).length}</button>
             </div>
           </div>
         </div>
@@ -199,36 +301,45 @@ function renderClips() {
   const list = getFilteredVideos(true);
 
   if (list.length === 0) {
-    feed.innerHTML = `<p style="color: var(--text-secondary); text-align: center;">Nenhum clip vertical encontrado. Poste um vídeo no formato 9:16!</p>`;
+    feed.innerHTML = `<p style="color: var(--text-secondary); text-align: center;">Nenhum clip vertical publicado ainda. Poste um vídeo no formato 9:16!</p>`;
     return;
   }
 
-  feed.innerHTML = list.map(v => `
-    <div class="clip-card">
-      <video src="${v.videoUrl}" controls loop playsinline></video>
-      <div class="clip-overlay">
-        <div class="clip-info">
-          <span class="badge-format" style="position:static;">${v.creator}</span>
-          <h3>${v.title}</h3>
-          <p>${v.description}</p>
-        </div>
-        <div class="clip-sidebar">
-          <button class="clip-action" onclick="toggleLike(${v.id})">
-            ❤️
-            <span>${v.likes}</span>
-          </button>
-          <button class="clip-action" onclick="openPlayerModal(${v.id})">
-            💬
-            <span>${v.comments.length}</span>
-          </button>
-          <button class="clip-action" onclick="showToast('Link do clip copiado!')">
-            🔗
-            <span>Enviar</span>
-          </button>
+  feed.innerHTML = list.map(v => {
+    const canDelete = isOwner(v);
+    return `
+      <div class="clip-card">
+        <video src="${v.video_url}" controls loop playsinline></video>
+        <div class="clip-overlay">
+          <div class="clip-info">
+            <span class="badge-format" style="position:static;">${v.creator}</span>
+            <h3>${v.title}</h3>
+            <p>${v.description || ''}</p>
+          </div>
+          <div class="clip-sidebar">
+            <button class="clip-action" onclick="toggleLike('${v.id}')">
+              ❤️
+              <span>${v.likes || 0}</span>
+            </button>
+            <button class="clip-action" onclick="openPlayerModal('${v.id}')">
+              💬
+              <span>${(v.comments || []).length}</span>
+            </button>
+            <button class="clip-action" onclick="showToast('Link do clip copiado!')">
+              🔗
+              <span>Enviar</span>
+            </button>
+            ${canDelete ? `
+              <button class="clip-action" style="border-color:#ef4444;color:#fca5a5;" onclick="deleteVideo('${v.id}')" title="Apagar clip">
+                🗑️
+                <span>Apagar</span>
+              </button>
+            ` : ''}
+          </div>
         </div>
       </div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
 }
 
 function renderAll() {
@@ -239,13 +350,63 @@ function renderAll() {
   }
 }
 
-function toggleLike(id) {
-  const video = videos.find(v => v.id === id);
-  if (!video) return;
-  video.liked = !video.liked;
-  video.likes += video.liked ? 1 : -1;
+async function deleteVideo(id) {
+  if (!currentUser) {
+    openAuthModal('login');
+    return;
+  }
+  const strId = String(id);
+  const video = videos.find(v => String(v.id) === strId);
+  if (!video || !isOwner(video)) return;
+
+  if (!confirm(`Tem certeza que deseja apagar "${video.title}" permanentemente?`)) {
+    return;
+  }
+
+  showToast('Apagando vídeo...');
+
+  const marker = '/storage/v1/object/public/videos/';
+  if (video.video_url && video.video_url.includes(marker)) {
+    const filePath = decodeURIComponent(video.video_url.split(marker)[1].split('?')[0]);
+    if (filePath) {
+      await db.storage.from('videos').remove([filePath]);
+    }
+  }
+
+  const { error: dbErr } = await db.from('videos').delete().eq('id', video.id);
+  if (dbErr) {
+    alert('Erro ao apagar vídeo do banco de dados: ' + dbErr.message);
+    return;
+  }
+
+  if (String(currentVideoId) === strId) {
+    closePlayerModal();
+  }
+
+  videos = videos.filter(v => String(v.id) !== strId);
   renderAll();
-  if (currentVideoId === id) updatePlayerModalUI(video);
+  showToast('Vídeo apagado do banco e do Storage!');
+}
+
+async function toggleLike(id) {
+  const strId = String(id);
+  const video = videos.find(v => String(v.id) === strId);
+  if (!video) return;
+
+  const alreadyLiked = likedVideoIds.has(strId);
+  if (alreadyLiked) {
+    likedVideoIds.delete(strId);
+    video.likes = Math.max(0, (video.likes || 1) - 1);
+  } else {
+    likedVideoIds.add(strId);
+    video.likes = (video.likes || 0) + 1;
+  }
+
+  localStorage.setItem('vibetube_likes', JSON.stringify([...likedVideoIds]));
+  renderAll();
+  if (String(currentVideoId) === strId) updatePlayerModalUI(video);
+
+  await db.from('videos').update({ likes: video.likes }).eq('id', video.id);
 }
 
 function toggleFollow(creator) {
@@ -256,21 +417,22 @@ function toggleFollow(creator) {
     followedCreators.add(creator);
     showToast(`Agora você segue ${creator}`);
   }
+  localStorage.setItem('vibetube_following', JSON.stringify([...followedCreators]));
   renderAll();
   if (currentVideoId) {
-    const v = videos.find(item => item.id === currentVideoId);
+    const v = videos.find(item => String(item.id) === String(currentVideoId));
     if (v) updatePlayerModalUI(v);
   }
 }
 
 function openPlayerModal(id) {
-  const video = videos.find(v => v.id === id);
+  const video = videos.find(v => String(v.id) === String(id));
   if (!video) return;
-  currentVideoId = id;
+  currentVideoId = video.id;
 
   const player = document.getElementById('activeVideoPlayer');
-  player.src = video.videoUrl;
-  player.play().catch(() => {});
+  player.src = video.video_url;
+  player.play().catch(() => { });
 
   updatePlayerModalUI(video);
   document.getElementById('playerModal').classList.remove('hidden');
@@ -279,24 +441,43 @@ function openPlayerModal(id) {
 function updatePlayerModalUI(video) {
   document.getElementById('playerTitle').textContent = video.title;
   document.getElementById('playerCreator').textContent = video.creator;
-  document.getElementById('playerAvatar').textContent = video.avatar;
-  document.getElementById('playerAvatar').style.background = video.avatarBg;
-  document.getElementById('playerStats').textContent = `${video.views} visualizações • ${video.timeAgo}`;
-  document.getElementById('playerDescription').textContent = video.description;
-  document.getElementById('playerLikesCount').textContent = video.likes;
+  document.getElementById('playerAvatar').textContent = video.avatar || 'VC';
+  document.getElementById('playerAvatar').style.background = video.avatar_bg || '#7c3aed';
+  document.getElementById('playerStats').textContent = `${video.views || '1'} visualizações • ${video.timeAgo || 'agora'}`;
+  document.getElementById('playerDescription').textContent = video.description || '';
+  document.getElementById('playerLikesCount').textContent = video.likes || 0;
 
   const likeBtn = document.getElementById('playerLikeBtn');
-  likeBtn.classList.toggle('liked', video.liked);
+  likeBtn.classList.toggle('liked', likedVideoIds.has(String(video.id)));
 
   const followBtn = document.getElementById('playerFollowBtn');
   const isFollowing = followedCreators.has(video.creator);
   followBtn.textContent = isFollowing ? 'Seguindo' : 'Seguir';
   followBtn.classList.toggle('following', isFollowing);
 
-  document.getElementById('commentsCount').textContent = `(${video.comments.length})`;
+  const actionsBar = document.querySelector('.action-buttons');
+  let playerDelBtn = document.getElementById('playerDeleteBtn');
+  if (isOwner(video)) {
+    if (!playerDelBtn) {
+      playerDelBtn = document.createElement('button');
+      playerDelBtn.id = 'playerDeleteBtn';
+      playerDelBtn.className = 'action-btn';
+      playerDelBtn.style.borderColor = '#ef4444';
+      playerDelBtn.style.color = '#fca5a5';
+      playerDelBtn.innerHTML = '🗑️ Apagar';
+      actionsBar.appendChild(playerDelBtn);
+    }
+    playerDelBtn.onclick = () => deleteVideo(video.id);
+    playerDelBtn.classList.remove('hidden');
+  } else if (playerDelBtn) {
+    playerDelBtn.classList.add('hidden');
+  }
+
+  const comments = video.comments || [];
+  document.getElementById('commentsCount').textContent = `(${comments.length})`;
   const listEl = document.getElementById('commentsList');
-  listEl.innerHTML = video.comments.length
-    ? video.comments.map(c => `
+  listEl.innerHTML = comments.length
+    ? comments.map(c => `
         <div class="comment-item">
           <div class="comment-top">
             <span class="comment-author">${c.author}</span>
@@ -309,35 +490,58 @@ function updatePlayerModalUI(video) {
 }
 
 function toggleLikeCurrent() {
-  if (currentVideoId) toggleLike(currentVideoId);
+  if (currentVideoId !== null) toggleLike(currentVideoId);
 }
 
 function toggleFollowCurrent() {
-  const video = videos.find(v => v.id === currentVideoId);
+  const video = videos.find(v => String(v.id) === String(currentVideoId));
   if (video) toggleFollow(video.creator);
 }
 
-function submitComment(e) {
+async function submitComment(e) {
   e.preventDefault();
+  if (!currentUser) {
+    showToast('Entre na sua conta para comentar.');
+    openAuthModal('login');
+    return;
+  }
+
   const input = document.getElementById('commentInput');
   const text = input.value.trim();
-  if (!text || !currentVideoId) return;
+  if (!text || currentVideoId === null) return;
 
-  const video = videos.find(v => v.id === currentVideoId);
-  video.comments.unshift({
-    author: '@voce_criador',
-    text,
-    time: 'agora mesmo'
-  });
+  const video = videos.find(v => String(v.id) === String(currentVideoId));
+  if (!video) return;
 
+  const updatedComments = [
+    {
+      author: getUserHandle(),
+      text,
+      time: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+    },
+    ...(video.comments || [])
+  ];
+
+  video.comments = updatedComments;
   input.value = '';
   updatePlayerModalUI(video);
   renderAll();
-  showToast('Comentário publicado!');
+
+  const { error } = await db
+    .from('videos')
+    .update({ comments: updatedComments })
+    .eq('id', video.id);
+
+  if (error) {
+    showToast('Erro ao salvar comentário no banco.');
+    return;
+  }
+  showToast('Comentário publicado e salvo!');
 }
 
 function shareCurrentVideo() {
-  showToast('Link do vídeo copiado para a área de transferência!');
+  navigator.clipboard?.writeText(window.location.href).catch(() => { });
+  showToast('Link da plataforma copiado!');
 }
 
 function reportCurrentVideo() {
@@ -354,6 +558,11 @@ function closePlayerModal() {
 
 /* UPLOAD MODAL */
 function openUploadModal() {
+  if (!currentUser) {
+    openAuthModal('login');
+    return;
+  }
+  document.getElementById('postCreator').value = getUserHandle();
   document.getElementById('uploadModal').classList.remove('hidden');
 }
 
@@ -363,19 +572,22 @@ function closeUploadModal() {
   document.getElementById('uploadPreviewVideo').classList.add('hidden');
   document.getElementById('dropPlaceholder').classList.remove('hidden');
   pendingVideoUrl = '';
+  selectedFile = null;
 }
 
 function previewSelectedVideo(event) {
   const file = event.target.files[0];
   if (!file) return;
+  selectedFile = file;
   pendingVideoUrl = URL.createObjectURL(file);
   showPreviewPlayer(pendingVideoUrl);
 }
 
 function useSampleVideo(url) {
+  selectedFile = null;
   pendingVideoUrl = url;
   showPreviewPlayer(url);
-  showToast('Vídeo de demonstração carregado!');
+  showToast('Vídeo de demonstração selecionado!');
 }
 
 function showPreviewPlayer(url) {
@@ -385,43 +597,97 @@ function showPreviewPlayer(url) {
   document.getElementById('dropPlaceholder').classList.add('hidden');
 }
 
-function handlePublishVideo(e) {
+async function handlePublishVideo(e) {
   e.preventDefault();
-  const title = document.getElementById('postTitle').value.trim();
-  const format = document.getElementById('postFormat').value;
-  const category = document.getElementById('postCategory').value;
-  const description = document.getElementById('postTags').value.trim() || 'Publicado na comunidade VibeTube.';
+  if (!currentUser) {
+    openAuthModal('login');
+    return;
+  }
 
-  const finalUrl = pendingVideoUrl || 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4';
+  const submitBtn = document.getElementById('btnPublishSubmit');
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Enviando vídeo...';
 
-  const newPost = {
-    id: Date.now(),
-    title,
-    creator: '@voce_criador',
-    avatar: 'VC',
-    avatarBg: 'linear-gradient(135deg, #3b82f6, #8b5cf6)',
-    category,
-    format,
-    duration: format === 'vertical' ? '00:30' : '04:15',
-    views: '1',
-    timeAgo: 'agora mesmo',
-    likes: 1,
-    liked: true,
-    videoUrl: finalUrl,
-    description,
-    comments: []
-  };
+  try {
+    const creatorHandle = getUserHandle();
+    const title = document.getElementById('postTitle').value.trim();
+    const format = document.getElementById('postFormat').value;
+    const category = document.getElementById('postCategory').value;
+    const description = document.getElementById('postTags').value.trim() || 'Publicado na comunidade VibeTube.';
 
-  videos.unshift(newPost);
-  closeUploadModal();
-  switchTab(format === 'vertical' ? 'clips' : 'feed');
-  showToast('Seu vídeo foi publicado no feed!');
+    if (!selectedFile && !pendingVideoUrl) {
+      alert('Selecione um arquivo de vídeo do seu dispositivo antes de publicar.');
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Publicar Agora';
+      return;
+    }
+
+    let finalVideoUrl = pendingVideoUrl;
+
+    if (selectedFile) {
+      const ext = selectedFile.name.split('.').pop() || 'mp4';
+      const fileName = `${currentUser.id}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+
+      const { error: uploadError } = await db.storage
+        .from('videos')
+        .upload(fileName, selectedFile, {
+          cacheControl: '3600',
+          upsert: false
+        });
+
+      if (uploadError) {
+        alert('Erro ao enviar o arquivo para o Storage do Supabase: ' + uploadError.message);
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Publicar Agora';
+        return;
+      }
+
+      const { data: publicData } = db.storage.from('videos').getPublicUrl(fileName);
+      finalVideoUrl = publicData.publicUrl;
+    }
+
+    const avatarLetters = creatorHandle.replace('@', '').toUpperCase().slice(0, 2) || 'VC';
+
+    const { error: insertError } = await db
+      .from('videos')
+      .insert([{
+        user_id: currentUser.id,
+        title,
+        creator: creatorHandle,
+        avatar: avatarLetters,
+        avatar_bg: 'linear-gradient(135deg, #3b82f6, #8b5cf6)',
+        category,
+        format,
+        duration: format === 'vertical' ? '00:30' : '02:00',
+        views: '1',
+        likes: 1,
+        video_url: finalVideoUrl,
+        description,
+        comments: []
+      }]);
+
+    if (insertError) {
+      alert('Erro ao salvar no banco de dados: ' + insertError.message);
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Publicar Agora';
+      return;
+    }
+
+    closeUploadModal();
+    await loadVideosFromSupabase();
+    switchTab(format === 'vertical' ? 'clips' : 'feed');
+    showToast('Vídeo publicado online com sucesso!');
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Publicar Agora';
+  }
 }
 
 function closeModalOnBg(event, modalId) {
   if (event.target.id === modalId) {
     if (modalId === 'playerModal') closePlayerModal();
     if (modalId === 'uploadModal') closeUploadModal();
+    if (modalId === 'authModal') closeAuthModal();
   }
 }
 
@@ -430,7 +696,8 @@ function showToast(msg) {
   toast.textContent = msg;
   toast.classList.remove('hidden');
   clearTimeout(window._toastTimer);
-  window._toastTimer = setTimeout(() => toast.classList.add('hidden'), 3000);
+  window._toastTimer = setTimeout(() => toast.classList.add('hidden'), 3200);
 }
 
-renderFeed();
+initAuth();
+loadVideosFromSupabase();
