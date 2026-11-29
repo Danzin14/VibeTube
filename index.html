@@ -218,6 +218,21 @@
                             Vlog</button>
                     </div>
 
+                    <!-- CAPA PERSONALIZADA (THUMBNAIL) -->
+                    <div class="form-group">
+                        <label for="thumbFileInput">Capa do Vídeo / Thumbnail (Opcional — JPG, PNG ou WebP)</label>
+                        <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+                            <input type="file" id="thumbFileInput" accept="image/*"
+                                onchange="previewSelectedThumbnail(event)" style="flex:1; min-width:200px;" />
+                            <button type="button" id="btnClearThumb" class="sample-btn hidden"
+                                onclick="clearSelectedThumbnail()">Remover capa</button>
+                        </div>
+                        <div id="thumbPreviewWrap" class="hidden" style="margin-top:8px;">
+                            <img id="uploadPreviewThumb" alt="Prévia da capa"
+                                style="max-height:130px; border-radius:8px; border:1px solid rgba(255,255,255,0.15); object-fit:cover;" />
+                        </div>
+                    </div>
+
                     <div class="form-group">
                         <label for="postCreator">Publicando como</label>
                         <input type="text" id="postCreator" readonly style="opacity:0.75; cursor:not-allowed;" />

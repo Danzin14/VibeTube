@@ -7,6 +7,8 @@ let selectedCategory = 'Todos';
 let currentVideoId = null;
 let pendingVideoUrl = '';
 let selectedFile = null;
+let selectedThumbFile = null;
+let pendingThumbUrl = '';
 let authMode = 'login';
 let currentUser = null;
 
@@ -262,10 +264,14 @@ function renderFeed() {
     const isFollowing = followedCreators.has(v.creator);
     const isLiked = likedVideoIds.has(String(v.id));
     const canDelete = isOwner(v);
+    const mediaHtml = v.thumbnail_url
+      ? `<img src="${v.thumbnail_url}" alt="${v.title}" style="width:100%;height:100%;object-fit:cover;display:block;" />`
+      : `<video src="${v.video_url}" muted preload="metadata"></video>`;
+
     return `
       <article class="video-card">
         <div class="thumb-wrap" onclick="openPlayerModal('${v.id}')">
-          <video src="${v.video_url}" muted preload="metadata"></video>
+          ${mediaHtml}
           <span class="badge-format">${v.format === 'vertical' ? '📱 CLIP 9:16' : '🎬 VÍDEO'}</span>
           <span class="badge-duration">${v.duration || '01:00'}</span>
         </div>
@@ -307,9 +313,10 @@ function renderClips() {
 
   feed.innerHTML = list.map(v => {
     const canDelete = isOwner(v);
+    const posterAttr = v.thumbnail_url ? `poster="${v.thumbnail_url}"` : '';
     return `
       <div class="clip-card">
-        <video src="${v.video_url}" controls loop playsinline></video>
+        <video src="${v.video_url}" ${posterAttr} controls loop playsinline></video>
         <div class="clip-overlay">
           <div class="clip-info">
             <span class="badge-format" style="position:static;">${v.creator}</span>
@@ -366,11 +373,19 @@ async function deleteVideo(id) {
   showToast('Apagando vídeo...');
 
   const marker = '/storage/v1/object/public/videos/';
+  const filesToRemove = [];
+
   if (video.video_url && video.video_url.includes(marker)) {
     const filePath = decodeURIComponent(video.video_url.split(marker)[1].split('?')[0]);
-    if (filePath) {
-      await db.storage.from('videos').remove([filePath]);
-    }
+    if (filePath) filesToRemove.push(filePath);
+  }
+  if (video.thumbnail_url && video.thumbnail_url.includes(marker)) {
+    const thumbPath = decodeURIComponent(video.thumbnail_url.split(marker)[1].split('?')[0]);
+    if (thumbPath) filesToRemove.push(thumbPath);
+  }
+
+  if (filesToRemove.length > 0) {
+    await db.storage.from('videos').remove(filesToRemove);
   }
 
   const { error: dbErr } = await db.from('videos').delete().eq('id', video.id);
@@ -385,7 +400,7 @@ async function deleteVideo(id) {
 
   videos = videos.filter(v => String(v.id) !== strId);
   renderAll();
-  showToast('Vídeo apagado do banco e do Storage!');
+  showToast('Vídeo e capa apagados do banco e do Storage!');
 }
 
 async function toggleLike(id) {
@@ -431,6 +446,11 @@ function openPlayerModal(id) {
   currentVideoId = video.id;
 
   const player = document.getElementById('activeVideoPlayer');
+  if (video.thumbnail_url) {
+    player.setAttribute('poster', video.thumbnail_url);
+  } else {
+    player.removeAttribute('poster');
+  }
   player.src = video.video_url;
   player.play().catch(() => { });
 
@@ -552,6 +572,7 @@ function closePlayerModal() {
   const player = document.getElementById('activeVideoPlayer');
   player.pause();
   player.src = '';
+  player.removeAttribute('poster');
   currentVideoId = null;
   document.getElementById('playerModal').classList.add('hidden');
 }
@@ -571,6 +592,7 @@ function closeUploadModal() {
   document.getElementById('uploadForm').reset();
   document.getElementById('uploadPreviewVideo').classList.add('hidden');
   document.getElementById('dropPlaceholder').classList.remove('hidden');
+  clearSelectedThumbnail();
   pendingVideoUrl = '';
   selectedFile = null;
 }
@@ -581,6 +603,33 @@ function previewSelectedVideo(event) {
   selectedFile = file;
   pendingVideoUrl = URL.createObjectURL(file);
   showPreviewPlayer(pendingVideoUrl);
+}
+
+function previewSelectedThumbnail(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  selectedThumbFile = file;
+  if (pendingThumbUrl) URL.revokeObjectURL(pendingThumbUrl);
+  pendingThumbUrl = URL.createObjectURL(file);
+
+  const img = document.getElementById('uploadPreviewThumb');
+  img.src = pendingThumbUrl;
+  document.getElementById('thumbPreviewWrap').classList.remove('hidden');
+  document.getElementById('btnClearThumb').classList.remove('hidden');
+}
+
+function clearSelectedThumbnail() {
+  selectedThumbFile = null;
+  if (pendingThumbUrl) {
+    URL.revokeObjectURL(pendingThumbUrl);
+    pendingThumbUrl = '';
+  }
+  const input = document.getElementById('thumbFileInput');
+  if (input) input.value = '';
+  const wrap = document.getElementById('thumbPreviewWrap');
+  if (wrap) wrap.classList.add('hidden');
+  const btn = document.getElementById('btnClearThumb');
+  if (btn) btn.classList.add('hidden');
 }
 
 function useSampleVideo(url) {
@@ -606,7 +655,7 @@ async function handlePublishVideo(e) {
 
   const submitBtn = document.getElementById('btnPublishSubmit');
   submitBtn.disabled = true;
-  submitBtn.textContent = 'Enviando vídeo...';
+  submitBtn.textContent = 'Enviando arquivos...';
 
   try {
     const creatorHandle = getUserHandle();
@@ -617,12 +666,11 @@ async function handlePublishVideo(e) {
 
     if (!selectedFile && !pendingVideoUrl) {
       alert('Selecione um arquivo de vídeo do seu dispositivo antes de publicar.');
-      submitBtn.disabled = false;
-      submitBtn.textContent = 'Publicar Agora';
       return;
     }
 
     let finalVideoUrl = pendingVideoUrl;
+    let finalThumbUrl = null;
 
     if (selectedFile) {
       const ext = selectedFile.name.split('.').pop() || 'mp4';
@@ -636,14 +684,32 @@ async function handlePublishVideo(e) {
         });
 
       if (uploadError) {
-        alert('Erro ao enviar o arquivo para o Storage do Supabase: ' + uploadError.message);
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Publicar Agora';
+        alert('Erro ao enviar o vídeo para o Storage do Supabase: ' + uploadError.message);
         return;
       }
 
       const { data: publicData } = db.storage.from('videos').getPublicUrl(fileName);
       finalVideoUrl = publicData.publicUrl;
+    }
+
+    if (selectedThumbFile) {
+      const thumbExt = selectedThumbFile.name.split('.').pop() || 'jpg';
+      const thumbName = `${currentUser.id}/thumb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${thumbExt}`;
+
+      const { error: thumbError } = await db.storage
+        .from('videos')
+        .upload(thumbName, selectedThumbFile, {
+          cacheControl: '3600',
+          upsert: false
+        });
+
+      if (thumbError) {
+        alert('Erro ao enviar a imagem de capa: ' + thumbError.message);
+        return;
+      }
+
+      const { data: thumbPublicData } = db.storage.from('videos').getPublicUrl(thumbName);
+      finalThumbUrl = thumbPublicData.publicUrl;
     }
 
     const avatarLetters = creatorHandle.replace('@', '').toUpperCase().slice(0, 2) || 'VC';
@@ -662,21 +728,20 @@ async function handlePublishVideo(e) {
         views: '1',
         likes: 1,
         video_url: finalVideoUrl,
+        thumbnail_url: finalThumbUrl,
         description,
         comments: []
       }]);
 
     if (insertError) {
       alert('Erro ao salvar no banco de dados: ' + insertError.message);
-      submitBtn.disabled = false;
-      submitBtn.textContent = 'Publicar Agora';
       return;
     }
 
     closeUploadModal();
     await loadVideosFromSupabase();
     switchTab(format === 'vertical' ? 'clips' : 'feed');
-    showToast('Vídeo publicado online com sucesso!');
+    showToast('Vídeo e capa publicados com sucesso!');
   } finally {
     submitBtn.disabled = false;
     submitBtn.textContent = 'Publicar Agora';
