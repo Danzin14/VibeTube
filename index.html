@@ -85,6 +85,30 @@
         <div class="clips-feed" id="clipsFeed"></div>
     </section>
 
+    <!-- BARRA DE NAVEGAÇÃO INFERIOR PARA CELULAR -->
+    <nav class="mobile-bottom-nav" aria-label="Navegação mobile">
+        <button type="button" class="mobile-nav-item active" id="mob-tab-feed" onclick="switchTab('feed')">
+            <span class="mob-icon">🏠</span>
+            <span>Feed</span>
+        </button>
+        <button type="button" class="mobile-nav-item" id="mob-tab-clips" onclick="switchTab('clips')">
+            <span class="mob-icon">📱</span>
+            <span>Clips</span>
+        </button>
+        <button type="button" class="mobile-nav-item mobile-post-btn" onclick="handlePostClick()">
+            <span class="mob-plus">+</span>
+            <span>Postar</span>
+        </button>
+        <button type="button" class="mobile-nav-item" id="mob-tab-following" onclick="switchTab('following')">
+            <span class="mob-icon">⭐</span>
+            <span>Seguindo</span>
+        </button>
+        <button type="button" class="mobile-nav-item" id="mob-tab-account" onclick="handleMobileAccountClick()">
+            <span class="mob-icon">👤</span>
+            <span id="mobAccountLabel">Entrar</span>
+        </button>
+    </nav>
+
     <!-- AUTH MODAL (LOGIN / CADASTRO) -->
     <div class="modal-overlay hidden" id="authModal" onclick="closeModalOnBg(event, 'authModal')">
         <div class="upload-dialog" style="max-width: 440px;">

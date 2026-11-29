@@ -18,6 +18,7 @@ let currentUser = null;
 
 const followedCreators = new Set(JSON.parse(localStorage.getItem('vibetube_following') || '[]'));
 const likedVideoIds = new Set(JSON.parse(localStorage.getItem('vibetube_likes') || '[]'));
+const viewedVideoIdsInSession = new Set();
 
 let videos = [];
 
@@ -35,6 +36,7 @@ function updateAuthUI() {
   const btnOpenAuth = document.getElementById('btnOpenAuth');
   const loggedPill = document.getElementById('loggedUserPill');
   const postCreatorInput = document.getElementById('postCreator');
+  const mobAccountLabel = document.getElementById('mobAccountLabel');
 
   if (currentUser) {
     const handle = getUserHandle();
@@ -44,12 +46,24 @@ function updateAuthUI() {
     const clean = handle.replace('@', '').toUpperCase();
     document.getElementById('navUserAvatar').textContent = clean.slice(0, 2) || 'VC';
     if (postCreatorInput) postCreatorInput.value = handle;
+    if (mobAccountLabel) mobAccountLabel.textContent = 'Sair';
   } else {
     btnOpenAuth.classList.remove('hidden');
     loggedPill.classList.add('hidden');
     if (postCreatorInput) postCreatorInput.value = '';
+    if (mobAccountLabel) mobAccountLabel.textContent = 'Entrar';
   }
   renderAll();
+}
+
+function handleMobileAccountClick() {
+  if (currentUser) {
+    if (confirm(`Deseja sair da conta ${getUserHandle()}?`)) {
+      handleLogout();
+    }
+  } else {
+    openAuthModal('login');
+  }
 }
 
 async function initAuth() {
@@ -171,6 +185,38 @@ function formatTimeAgo(dateStr) {
   return `há ${diffDay} d`;
 }
 
+function parseViewsCount(viewsVal) {
+  if (typeof viewsVal === 'number' && !Number.isNaN(viewsVal)) return viewsVal;
+  const digits = String(viewsVal ?? '0').replace(/[^0-9]/g, '');
+  return digits ? parseInt(digits, 10) : 0;
+}
+
+function formatViewsLabel(viewsVal) {
+  const num = parseViewsCount(viewsVal);
+  return num.toLocaleString('pt-BR');
+}
+
+async function incrementVideoViews(video) {
+  const strId = String(video.id);
+  if (viewedVideoIdsInSession.has(strId)) return;
+  viewedVideoIdsInSession.add(strId);
+
+  const nextViews = parseViewsCount(video.views) + 1;
+  video.views = String(nextViews);
+  renderAll();
+  if (String(currentVideoId) === strId) {
+    updatePlayerModalUI(video);
+  }
+
+  const { error } = await db.rpc('increment_video_views', { video_row_id: video.id });
+  if (error) {
+    await db
+      .from('videos')
+      .update({ views: String(nextViews) })
+      .eq('id', video.id);
+  }
+}
+
 async function loadVideosFromSupabase() {
   try {
     const { data, error } = await db
@@ -204,6 +250,10 @@ function switchTab(tab) {
   const activeBtn = document.getElementById(`tab-${tab}`);
   if (activeBtn) activeBtn.classList.add('active');
 
+  document.querySelectorAll('.mobile-nav-item').forEach(btn => btn.classList.remove('active'));
+  const activeMobBtn = document.getElementById(`mob-tab-${tab}`);
+  if (activeMobBtn) activeMobBtn.classList.add('active');
+
   const feedSection = document.getElementById('feedSection');
   const clipsSection = document.getElementById('clipsSection');
 
@@ -218,6 +268,7 @@ function switchTab(tab) {
       tab === 'following' ? 'Vídeos de Quem Você Segue' : 'Em Alta na Comunidade';
     renderFeed();
   }
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function selectCategory(cat, el) {
@@ -268,6 +319,7 @@ function renderFeed() {
     const isFollowing = followedCreators.has(v.creator);
     const isLiked = likedVideoIds.has(String(v.id));
     const canManage = isOwner(v);
+    const viewsCount = parseViewsCount(v.views);
     const mediaHtml = v.thumbnail_url
       ? `<img src="${v.thumbnail_url}" alt="${v.title}" style="width:100%;height:100%;object-fit:cover;display:block;" />`
       : `<video src="${v.video_url}" muted preload="metadata"></video>`;
@@ -297,7 +349,7 @@ function renderFeed() {
             </div>
           </div>
           <div class="card-footer">
-            <span>${v.views || '1'} views • ${v.timeAgo || 'agora'}</span>
+            <span>${formatViewsLabel(viewsCount)} ${viewsCount === 1 ? 'view' : 'views'} • ${v.timeAgo || 'agora'}</span>
             <div class="card-interactions">
               <button class="${isLiked ? 'liked' : ''}" onclick="toggleLike('${v.id}')">❤️ ${v.likes || 0}</button>
               <button onclick="openPlayerModal('${v.id}')">💬 ${(v.comments || []).length}</button>
@@ -321,12 +373,13 @@ function renderClips() {
   feed.innerHTML = list.map(v => {
     const canManage = isOwner(v);
     const posterAttr = v.thumbnail_url ? `poster="${v.thumbnail_url}"` : '';
+    const viewsCount = parseViewsCount(v.views);
     return `
       <div class="clip-card">
-        <video src="${v.video_url}" ${posterAttr} controls loop playsinline></video>
+        <video src="${v.video_url}" ${posterAttr} controls loop playsinline onplay="handleClipPlay('${v.id}')"></video>
         <div class="clip-overlay">
           <div class="clip-info">
-            <span class="badge-format" style="position:static;">${v.creator}</span>
+            <span class="badge-format" style="position:static;">${v.creator} • ${formatViewsLabel(viewsCount)} views</span>
             <h3>${v.title}</h3>
             <p>${v.description || ''}</p>
           </div>
@@ -358,6 +411,11 @@ function renderClips() {
       </div>
     `;
   }).join('');
+}
+
+function handleClipPlay(id) {
+  const video = videos.find(v => String(v.id) === String(id));
+  if (video) incrementVideoViews(video);
 }
 
 function renderAll() {
@@ -632,14 +690,17 @@ function openPlayerModal(id) {
 
   updatePlayerModalUI(video);
   document.getElementById('playerModal').classList.remove('hidden');
+
+  incrementVideoViews(video);
 }
 
 function updatePlayerModalUI(video) {
+  const viewsCount = parseViewsCount(video.views);
   document.getElementById('playerTitle').textContent = video.title;
   document.getElementById('playerCreator').textContent = video.creator;
   document.getElementById('playerAvatar').textContent = video.avatar || 'VC';
   document.getElementById('playerAvatar').style.background = video.avatar_bg || '#7c3aed';
-  document.getElementById('playerStats').textContent = `${video.views || '1'} visualizações • ${video.timeAgo || 'agora'}`;
+  document.getElementById('playerStats').textContent = `${formatViewsLabel(viewsCount)} ${viewsCount === 1 ? 'visualização' : 'visualizações'} • ${video.timeAgo || 'agora'}`;
   document.getElementById('playerDescription').textContent = video.description || '';
   document.getElementById('playerLikesCount').textContent = video.likes || 0;
 
@@ -916,7 +977,7 @@ async function handlePublishVideo(e) {
         category,
         format,
         duration: format === 'vertical' ? '00:30' : '02:00',
-        views: '1',
+        views: '0',
         likes: 1,
         video_url: finalVideoUrl,
         thumbnail_url: finalThumbUrl,
