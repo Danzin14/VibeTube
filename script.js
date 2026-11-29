@@ -643,6 +643,8 @@ async function toggleLike(id) {
   if (!video) return;
 
   const alreadyLiked = likedVideoIds.has(strId);
+  const delta = alreadyLiked ? -1 : 1;
+
   if (alreadyLiked) {
     likedVideoIds.delete(strId);
     video.likes = Math.max(0, (video.likes || 1) - 1);
@@ -655,7 +657,16 @@ async function toggleLike(id) {
   renderAll();
   if (String(currentVideoId) === strId) updatePlayerModalUI(video);
 
-  await db.from('videos').update({ likes: video.likes }).eq('id', video.id);
+  const { data, error } = await db.rpc('toggle_video_like', {
+    video_row_id: video.id,
+    delta_val: delta
+  });
+
+  if (!error && typeof data === 'number') {
+    video.likes = data;
+    renderAll();
+    if (String(currentVideoId) === strId) updatePlayerModalUI(video);
+  }
 }
 
 function toggleFollow(creator) {
@@ -785,28 +796,35 @@ async function submitComment(e) {
   const video = videos.find(v => String(v.id) === String(currentVideoId));
   if (!video) return;
 
-  const updatedComments = [
-    {
-      author: getUserHandle(),
-      text,
-      time: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-    },
-    ...(video.comments || [])
-  ];
+  const newComment = {
+    author: getUserHandle(),
+    text,
+    time: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+  };
 
-  video.comments = updatedComments;
+  const previousComments = [...(video.comments || [])];
+  video.comments = [newComment, ...previousComments];
   input.value = '';
   updatePlayerModalUI(video);
   renderAll();
 
-  const { error } = await db
-    .from('videos')
-    .update({ comments: updatedComments })
-    .eq('id', video.id);
+  const { data, error } = await db.rpc('add_video_comment', {
+    video_row_id: video.id,
+    comment_obj: newComment
+  });
 
   if (error) {
+    video.comments = previousComments;
+    updatePlayerModalUI(video);
+    renderAll();
     showToast('Erro ao salvar comentário no banco.');
     return;
+  }
+
+  if (Array.isArray(data)) {
+    video.comments = data;
+    updatePlayerModalUI(video);
+    renderAll();
   }
   showToast('Comentário publicado e salvo!');
 }
