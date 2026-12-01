@@ -106,11 +106,13 @@
                 title="Fechar perfil">✕</button>
 
             <!-- Banner & Cabeçalho do Canal -->
-            <div class="creator-profile-banner" id="profileBannerBg"></div>
+            <div class="creator-profile-banner" id="profileBannerBg"
+                style="background-size:cover; background-position:center; position:relative;"></div>
 
             <div class="creator-profile-header">
                 <div class="creator-profile-identity">
-                    <div class="avatar-circle profile-avatar-lg" id="profileAvatar">CR</div>
+                    <div class="avatar-circle profile-avatar-lg" id="profileAvatar"
+                        style="overflow:hidden; background-size:cover; background-position:center;">CR</div>
                     <div>
                         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                             <h2 id="profileHandleTitle">@criador</h2>
@@ -122,6 +124,8 @@
                 </div>
 
                 <div class="creator-profile-actions" id="profileActionsBar">
+                    <button class="action-btn hidden" id="btnEditChannelAppearance"
+                        onclick="openChannelAppearanceModal()">🎨 Personalizar Canal</button>
                     <button class="btn-follow" id="profileFollowBtn"
                         onclick="toggleFollowProfileCreator()">Seguir</button>
                     <button class="action-btn" onclick="shareCreatorProfile()">🔗 Compartilhar Canal</button>
@@ -144,6 +148,53 @@
             <div class="creator-profile-body">
                 <div class="video-grid profile-video-grid" id="profileVideosGrid"></div>
             </div>
+        </div>
+    </div>
+
+    <!-- MODAL DE PERSONALIZAÇÃO DO CANAL (FOTO E BANNER) -->
+    <div class="modal-backdrop hidden" id="channelAppearanceModal"
+        onclick="closeModalOnBg(event, 'channelAppearanceModal')">
+        <div class="modal-card upload-modal-card">
+            <div class="modal-header">
+                <h3>Personalizar Perfil do Canal</h3>
+                <button class="close-btn" onclick="closeChannelAppearanceModal()">✕</button>
+            </div>
+
+            <form id="channelAppearanceForm" class="upload-form" onsubmit="handleSaveChannelAppearance(event)">
+                <div class="form-group">
+                    <label>Foto de Perfil (Avatar)</label>
+                    <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+                        <div id="appearanceAvatarPreview" class="avatar-circle"
+                            style="width:64px; height:64px; font-size:1.2rem; overflow:hidden; flex-shrink:0;">VC</div>
+                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                            <input type="file" id="channelAvatarInput" accept="image/jpeg,image/png,image/webp" hidden
+                                onchange="previewChannelAvatar(event)" />
+                            <button type="button" class="action-btn"
+                                onclick="document.getElementById('channelAvatarInput').click()">📷 Escolher
+                                Foto</button>
+                            <button type="button" class="action-btn" style="border-color:#ef4444;color:#fca5a5;"
+                                onclick="markRemoveChannelAvatar()">Remover Foto</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>Imagem de Fundo (Banner do Canal)</label>
+                    <div id="appearanceBannerPreview"
+                        style="width:100%; height:110px; border-radius:10px; border:1px solid var(--border); background:linear-gradient(135deg, #1e1b4b, #312e81); background-size:cover; background-position:center; margin-bottom:8px;">
+                    </div>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                        <input type="file" id="channelBannerInput" accept="image/jpeg,image/png,image/webp" hidden
+                            onchange="previewChannelBanner(event)" />
+                        <button type="button" class="action-btn"
+                            onclick="document.getElementById('channelBannerInput').click()">🖼️ Escolher Fundo</button>
+                        <button type="button" class="action-btn" style="border-color:#ef4444;color:#fca5a5;"
+                            onclick="markRemoveChannelBanner()">Remover Fundo</button>
+                    </div>
+                </div>
+
+                <button type="submit" class="btn-submit-post" id="btnSaveAppearanceSubmit">Salvar Perfil</button>
+            </form>
         </div>
     </div>
 

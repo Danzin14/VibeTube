@@ -23,6 +23,14 @@ let currentUser = null;
 let viewingCreatorHandle = null;
 let profileSubTab = 'all';
 
+// Estado de Edição da Aparência do Canal
+let channelAvatarFile = null;
+let channelAvatarPreviewUrl = '';
+let removeChannelAvatarFlag = false;
+let channelBannerFile = null;
+let channelBannerPreviewUrl = '';
+let removeChannelBannerFlag = false;
+
 // Estado do Player Estilo YouTube
 let ytPlaybackRate = 1;
 let ytSelectedQuality = 'auto';
@@ -67,6 +75,18 @@ function getUserHandle() {
   return '@' + emailPrefix;
 }
 
+function applyAvatarToElement(el, avatarUrl, fallbackLetters, fallbackBg = '#7c3aed') {
+  if (!el) return;
+  if (avatarUrl) {
+    el.innerHTML = `<img src="${escapeHtml(avatarUrl)}" alt="Avatar" style="width:100%;height:100%;object-fit:cover;display:block;border-radius:50%;" />`;
+    el.style.background = 'transparent';
+    el.style.padding = '0';
+  } else {
+    el.textContent = fallbackLetters;
+    el.style.background = fallbackBg;
+  }
+}
+
 function updateAuthUI() {
   const btnOpenAuth = document.getElementById('btnOpenAuth');
   const loggedPill = document.getElementById('loggedUserPill');
@@ -79,7 +99,8 @@ function updateAuthUI() {
     loggedPill.classList.remove('hidden');
     document.getElementById('navUserHandle').textContent = handle;
     const clean = handle.replace('@', '').toUpperCase();
-    document.getElementById('navUserAvatar').textContent = clean.slice(0, 2) || 'VC';
+    const avatarUrl = currentUser.user_metadata?.avatar_url || null;
+    applyAvatarToElement(document.getElementById('navUserAvatar'), avatarUrl, clean.slice(0, 2) || 'VC');
     if (postCreatorInput) postCreatorInput.value = handle;
     if (mobAccountLabel) mobAccountLabel.textContent = 'Meu Canal';
   } else {
@@ -338,6 +359,22 @@ function isOwner(video) {
   return handle && (video.creator || '').trim().toLowerCase() === handle.trim().toLowerCase();
 }
 
+function getCreatorAvatarHTML(video, extraClasses = 'clickable-creator') {
+  const safeCreatorAttr = escapeHtml(video.creator || '@criador');
+  const isMe = currentUser && getUserHandle()?.trim().toLowerCase() === (video.creator || '').trim().toLowerCase();
+  const avatarUrl = isMe
+    ? (currentUser.user_metadata?.avatar_url || video.avatar_url || null)
+    : (video.avatar_url || null);
+
+  if (avatarUrl) {
+    return `<div class="avatar-circle ${extraClasses}" style="overflow:hidden;padding:0;background:transparent;" onclick="openCreatorProfile('${safeCreatorAttr}')" title="Ver canal de ${safeCreatorAttr}">
+      <img src="${escapeHtml(avatarUrl)}" alt="${safeCreatorAttr}" style="width:100%;height:100%;object-fit:cover;display:block;" />
+    </div>`;
+  }
+
+  return `<div class="avatar-circle ${extraClasses}" style="background: ${video.avatar_bg || '#7c3aed'}" onclick="openCreatorProfile('${safeCreatorAttr}')" title="Ver canal de ${safeCreatorAttr}">${escapeHtml(video.avatar || 'VC')}</div>`;
+}
+
 function renderVideoCardHTML(v, hideCreatorFollow = false) {
   const isFollowing = followedCreators.has(v.creator);
   const isLiked = likedVideoIds.has(String(v.id));
@@ -359,7 +396,7 @@ function renderVideoCardHTML(v, hideCreatorFollow = false) {
       </div>
       <div class="card-body">
         <div class="card-top">
-          <div class="avatar-circle clickable-creator" style="background: ${v.avatar_bg || '#7c3aed'}" onclick="openCreatorProfile('${safeCreatorAttr}')" title="Ver canal de ${safeCreatorAttr}">${escapeHtml(v.avatar || 'VC')}</div>
+          ${getCreatorAvatarHTML(v)}
           <div class="card-title-group">
             <h3 class="card-title" onclick="openPlayerModal('${v.id}')">${escapeHtml(v.title)}</h3>
             <div class="card-creator-row">
@@ -532,14 +569,26 @@ function renderCreatorProfileContent() {
   const totalViews = creatorVideos.reduce((acc, v) => acc + parseViewsCount(v.views), 0);
   const totalLikes = creatorVideos.reduce((acc, v) => acc + (Number(v.likes) || 0), 0);
 
+  const isOwnChannel = getUserHandle()?.trim().toLowerCase() === targetLower;
   const sampleVideo = creatorVideos[0];
   const avatarLetters = sampleVideo?.avatar || viewingCreatorHandle.replace('@', '').toUpperCase().slice(0, 2) || 'CR';
   const avatarBg = sampleVideo?.avatar_bg || 'linear-gradient(135deg, #3b82f6, #8b5cf6)';
 
+  const avatarUrl = isOwnChannel
+    ? (currentUser?.user_metadata?.avatar_url || sampleVideo?.avatar_url || null)
+    : (sampleVideo?.avatar_url || null);
+
+  const bannerUrl = isOwnChannel
+    ? (currentUser?.user_metadata?.banner_url || sampleVideo?.banner_url || null)
+    : (sampleVideo?.banner_url || null);
+
   document.getElementById('profileHandleTitle').textContent = viewingCreatorHandle;
-  const avatarEl = document.getElementById('profileAvatar');
-  avatarEl.textContent = avatarLetters;
-  avatarEl.style.background = avatarBg;
+  applyAvatarToElement(document.getElementById('profileAvatar'), avatarUrl, avatarLetters, avatarBg);
+
+  const bannerEl = document.getElementById('profileBannerBg');
+  if (bannerEl) {
+    bannerEl.style.backgroundImage = bannerUrl ? `url("${bannerUrl}")` : '';
+  }
 
   document.getElementById('profileStatsSummary').textContent =
     `${creatorVideos.length} ${creatorVideos.length === 1 ? 'publicação' : 'publicações'} • ${formatViewsLabel(totalViews)} visualizações totais • ❤️ ${totalLikes.toLocaleString('pt-BR')} curtidas`;
@@ -548,11 +597,14 @@ function renderCreatorProfileContent() {
   document.getElementById('profCountVideos').textContent = horizontalVideos.length;
   document.getElementById('profCountClips').textContent = verticalClips.length;
 
-  const isOwnChannel = getUserHandle()?.trim().toLowerCase() === targetLower;
   const followBtn = document.getElementById('profileFollowBtn');
+  const editAppearanceBtn = document.getElementById('btnEditChannelAppearance');
+
   if (isOwnChannel) {
     followBtn.classList.add('hidden');
+    editAppearanceBtn?.classList.remove('hidden');
   } else {
+    editAppearanceBtn?.classList.add('hidden');
     followBtn.classList.remove('hidden');
     const isFollowing = followedCreators.has(viewingCreatorHandle);
     followBtn.textContent = isFollowing ? 'Seguindo' : 'Seguir';
@@ -582,6 +634,159 @@ function shareCreatorProfile() {
   if (!viewingCreatorHandle) return;
   navigator.clipboard?.writeText(window.location.href).catch(() => { });
   showToast(`Link do canal ${viewingCreatorHandle} copiado!`);
+}
+
+/* =====================================================
+   PERSONALIZAR FOTO DE PERFIL E BANNER DO CANAL
+   ===================================================== */
+function openChannelAppearanceModal() {
+  if (!currentUser) return;
+  channelAvatarFile = null;
+  removeChannelAvatarFlag = false;
+  channelBannerFile = null;
+  removeChannelBannerFlag = false;
+
+  if (channelAvatarPreviewUrl) {
+    URL.revokeObjectURL(channelAvatarPreviewUrl);
+    channelAvatarPreviewUrl = '';
+  }
+  if (channelBannerPreviewUrl) {
+    URL.revokeObjectURL(channelBannerPreviewUrl);
+    channelBannerPreviewUrl = '';
+  }
+
+  document.getElementById('channelAvatarInput').value = '';
+  document.getElementById('channelBannerInput').value = '';
+
+  const handle = getUserHandle() || '@voce';
+  const letters = handle.replace('@', '').toUpperCase().slice(0, 2) || 'VC';
+  const currentAvatar = currentUser.user_metadata?.avatar_url || null;
+  const currentBanner = currentUser.user_metadata?.banner_url || null;
+
+  applyAvatarToElement(document.getElementById('appearanceAvatarPreview'), currentAvatar, letters);
+
+  const bannerPrev = document.getElementById('appearanceBannerPreview');
+  bannerPrev.style.backgroundImage = currentBanner
+    ? `url("${currentBanner}")`
+    : 'linear-gradient(135deg, #1e1b4b, #312e81)';
+
+  document.getElementById('channelAppearanceModal').classList.remove('hidden');
+}
+
+function closeChannelAppearanceModal() {
+  document.getElementById('channelAppearanceModal').classList.add('hidden');
+  if (channelAvatarPreviewUrl) {
+    URL.revokeObjectURL(channelAvatarPreviewUrl);
+    channelAvatarPreviewUrl = '';
+  }
+  if (channelBannerPreviewUrl) {
+    URL.revokeObjectURL(channelBannerPreviewUrl);
+    channelBannerPreviewUrl = '';
+  }
+}
+
+function previewChannelAvatar(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  channelAvatarFile = file;
+  removeChannelAvatarFlag = false;
+  if (channelAvatarPreviewUrl) URL.revokeObjectURL(channelAvatarPreviewUrl);
+  channelAvatarPreviewUrl = URL.createObjectURL(file);
+  applyAvatarToElement(document.getElementById('appearanceAvatarPreview'), channelAvatarPreviewUrl, 'VC');
+}
+
+function markRemoveChannelAvatar() {
+  channelAvatarFile = null;
+  removeChannelAvatarFlag = true;
+  document.getElementById('channelAvatarInput').value = '';
+  const letters = (getUserHandle() || '@VC').replace('@', '').toUpperCase().slice(0, 2);
+  applyAvatarToElement(document.getElementById('appearanceAvatarPreview'), null, letters);
+  showToast('Foto de perfil marcada para remoção.');
+}
+
+function previewChannelBanner(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  channelBannerFile = file;
+  removeChannelBannerFlag = false;
+  if (channelBannerPreviewUrl) URL.revokeObjectURL(channelBannerPreviewUrl);
+  channelBannerPreviewUrl = URL.createObjectURL(file);
+  document.getElementById('appearanceBannerPreview').style.backgroundImage = `url("${channelBannerPreviewUrl}")`;
+}
+
+function markRemoveChannelBanner() {
+  channelBannerFile = null;
+  removeChannelBannerFlag = true;
+  document.getElementById('channelBannerInput').value = '';
+  document.getElementById('appearanceBannerPreview').style.backgroundImage = 'linear-gradient(135deg, #1e1b4b, #312e81)';
+  showToast('Banner marcado para remoção.');
+}
+
+async function handleSaveChannelAppearance(e) {
+  e.preventDefault();
+  if (!currentUser) return;
+
+  const btn = document.getElementById('btnSaveAppearanceSubmit');
+  btn.disabled = true;
+  btn.textContent = 'Salvando...';
+
+  try {
+    let nextAvatarUrl = currentUser.user_metadata?.avatar_url || null;
+    let nextBannerUrl = currentUser.user_metadata?.banner_url || null;
+
+    if (channelAvatarFile) {
+      const ext = channelAvatarFile.name.split('.').pop() || 'jpg';
+      const path = `${currentUser.id}/avatar_${Date.now()}.${ext}`;
+      const { error: upErr } = await db.storage
+        .from('videos')
+        .upload(path, channelAvatarFile, { cacheControl: '3600', upsert: false });
+
+      if (upErr) {
+        alert('Erro ao enviar foto de perfil: ' + upErr.message);
+        return;
+      }
+      nextAvatarUrl = db.storage.from('videos').getPublicUrl(path).data.publicUrl;
+    } else if (removeChannelAvatarFlag) {
+      nextAvatarUrl = null;
+    }
+
+    if (channelBannerFile) {
+      const ext = channelBannerFile.name.split('.').pop() || 'jpg';
+      const path = `${currentUser.id}/banner_${Date.now()}.${ext}`;
+      const { error: upErr } = await db.storage
+        .from('videos')
+        .upload(path, channelBannerFile, { cacheControl: '3600', upsert: false });
+
+      if (upErr) {
+        alert('Erro ao enviar banner: ' + upErr.message);
+        return;
+      }
+      nextBannerUrl = db.storage.from('videos').getPublicUrl(path).data.publicUrl;
+    } else if (removeChannelBannerFlag) {
+      nextBannerUrl = null;
+    }
+
+    const { data, error } = await db.auth.updateUser({
+      data: {
+        avatar_url: nextAvatarUrl,
+        banner_url: nextBannerUrl
+      }
+    });
+
+    if (error) {
+      alert('Erro ao atualizar perfil: ' + error.message);
+      return;
+    }
+
+    currentUser = data.user;
+    updateAuthUI();
+    renderCreatorProfileContent();
+    closeChannelAppearanceModal();
+    showToast('Foto e banner do canal atualizados!');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Salvar Perfil';
+  }
 }
 
 /* =====================================================
@@ -1406,8 +1611,13 @@ function updatePlayerModalUI(video) {
   const viewsCount = parseViewsCount(video.views);
   document.getElementById('playerTitle').textContent = video.title;
   document.getElementById('playerCreator').textContent = video.creator;
-  document.getElementById('playerAvatar').textContent = video.avatar || 'VC';
-  document.getElementById('playerAvatar').style.background = video.avatar_bg || '#7c3aed';
+
+  const isMe = currentUser && getUserHandle()?.trim().toLowerCase() === (video.creator || '').trim().toLowerCase();
+  const avatarUrl = isMe
+    ? (currentUser.user_metadata?.avatar_url || video.avatar_url || null)
+    : (video.avatar_url || null);
+  applyAvatarToElement(document.getElementById('playerAvatar'), avatarUrl, video.avatar || 'VC', video.avatar_bg || '#7c3aed');
+
   document.getElementById('playerStats').textContent = `${formatViewsLabel(viewsCount)} ${viewsCount === 1 ? 'visualização' : 'visualizações'} • ${video.timeAgo || 'agora'}`;
   document.getElementById('playerDescription').textContent = video.description || '';
   document.getElementById('playerLikesCount').textContent = video.likes || 0;
@@ -1769,6 +1979,7 @@ function closeModalOnBg(event, modalId) {
     if (modalId === 'authModal') closeAuthModal();
     if (modalId === 'editModal') closeEditModal();
     if (modalId === 'creatorProfileModal') closeCreatorProfileModal();
+    if (modalId === 'channelAppearanceModal') closeChannelAppearanceModal();
   }
 }
 
