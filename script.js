@@ -65,6 +65,17 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+function normalizeSocialUrl(rawVal, basePrefix) {
+  const val = String(rawVal || '').trim();
+  if (!val) return '';
+  if (/^https?:\/\//i.test(val)) return val;
+  if (basePrefix) {
+    const cleanHandle = val.replace(/^@+/, '');
+    return basePrefix + cleanHandle;
+  }
+  return 'https://' + val;
+}
+
 function getUserHandle() {
   if (!currentUser) return null;
   const metaHandle = currentUser.user_metadata?.handle;
@@ -582,6 +593,14 @@ function renderCreatorProfileContent() {
     ? (currentUser?.user_metadata?.banner_url || sampleVideo?.banner_url || null)
     : (sampleVideo?.banner_url || null);
 
+  const bioText = isOwnChannel
+    ? (currentUser?.user_metadata?.bio || '')
+    : (sampleVideo?.bio || '');
+
+  const socials = isOwnChannel
+    ? (currentUser?.user_metadata?.socials || {})
+    : (sampleVideo?.socials || {});
+
   document.getElementById('profileHandleTitle').textContent = viewingCreatorHandle;
   applyAvatarToElement(document.getElementById('profileAvatar'), avatarUrl, avatarLetters, avatarBg);
 
@@ -592,6 +611,40 @@ function renderCreatorProfileContent() {
 
   document.getElementById('profileStatsSummary').textContent =
     `${creatorVideos.length} ${creatorVideos.length === 1 ? 'publicação' : 'publicações'} • ${formatViewsLabel(totalViews)} visualizações totais • ❤️ ${totalLikes.toLocaleString('pt-BR')} curtidas`;
+
+  const bioEl = document.getElementById('profileBioText');
+  if (bioEl) {
+    if (bioText.trim()) {
+      bioEl.textContent = bioText.trim();
+      bioEl.classList.remove('hidden');
+    } else {
+      bioEl.textContent = '';
+      bioEl.classList.add('hidden');
+    }
+  }
+
+  const socialsEl = document.getElementById('profileSocialLinks');
+  if (socialsEl) {
+    const items = [
+      { key: 'instagram', icon: '📸', label: 'Instagram', url: socials.instagram },
+      { key: 'youtube', icon: '▶️', label: 'YouTube', url: socials.youtube },
+      { key: 'tiktok', icon: '🎵', label: 'TikTok / X', url: socials.tiktok },
+      { key: 'website', icon: '🌐', label: 'Site', url: socials.website }
+    ].filter(item => item.url && item.url.trim());
+
+    if (items.length > 0) {
+      socialsEl.innerHTML = items.map(item => `
+        <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" class="social-pill-link">
+          <span>${item.icon}</span>
+          <span>${item.label}</span>
+        </a>
+      `).join('');
+      socialsEl.classList.remove('hidden');
+    } else {
+      socialsEl.innerHTML = '';
+      socialsEl.classList.add('hidden');
+    }
+  }
 
   document.getElementById('profCountAll').textContent = creatorVideos.length;
   document.getElementById('profCountVideos').textContent = horizontalVideos.length;
@@ -637,7 +690,7 @@ function shareCreatorProfile() {
 }
 
 /* =====================================================
-   PERSONALIZAR FOTO DE PERFIL E BANNER DO CANAL
+   PERSONALIZAR FOTO, BANNER, BIO E LINKS DO CANAL
    ===================================================== */
 function openChannelAppearanceModal() {
   if (!currentUser) return;
@@ -658,10 +711,11 @@ function openChannelAppearanceModal() {
   document.getElementById('channelAvatarInput').value = '';
   document.getElementById('channelBannerInput').value = '';
 
+  const meta = currentUser.user_metadata || {};
   const handle = getUserHandle() || '@voce';
   const letters = handle.replace('@', '').toUpperCase().slice(0, 2) || 'VC';
-  const currentAvatar = currentUser.user_metadata?.avatar_url || null;
-  const currentBanner = currentUser.user_metadata?.banner_url || null;
+  const currentAvatar = meta.avatar_url || null;
+  const currentBanner = meta.banner_url || null;
 
   applyAvatarToElement(document.getElementById('appearanceAvatarPreview'), currentAvatar, letters);
 
@@ -669,6 +723,13 @@ function openChannelAppearanceModal() {
   bannerPrev.style.backgroundImage = currentBanner
     ? `url("${currentBanner}")`
     : 'linear-gradient(135deg, #1e1b4b, #312e81)';
+
+  document.getElementById('channelBioInput').value = meta.bio || '';
+  const socials = meta.socials || {};
+  document.getElementById('channelSocialIg').value = socials.instagram || '';
+  document.getElementById('channelSocialYt').value = socials.youtube || '';
+  document.getElementById('channelSocialTt').value = socials.tiktok || '';
+  document.getElementById('channelSocialWeb').value = socials.website || '';
 
   document.getElementById('channelAppearanceModal').classList.remove('hidden');
 }
@@ -766,10 +827,20 @@ async function handleSaveChannelAppearance(e) {
       nextBannerUrl = null;
     }
 
+    const nextBio = document.getElementById('channelBioInput').value.trim();
+    const nextSocials = {
+      instagram: normalizeSocialUrl(document.getElementById('channelSocialIg').value, 'https://instagram.com/'),
+      youtube: normalizeSocialUrl(document.getElementById('channelSocialYt').value, 'https://youtube.com/@'),
+      tiktok: normalizeSocialUrl(document.getElementById('channelSocialTt').value, 'https://tiktok.com/@'),
+      website: normalizeSocialUrl(document.getElementById('channelSocialWeb').value, '')
+    };
+
     const { data, error } = await db.auth.updateUser({
       data: {
         avatar_url: nextAvatarUrl,
-        banner_url: nextBannerUrl
+        banner_url: nextBannerUrl,
+        bio: nextBio,
+        socials: nextSocials
       }
     });
 
@@ -782,7 +853,7 @@ async function handleSaveChannelAppearance(e) {
     updateAuthUI();
     renderCreatorProfileContent();
     closeChannelAppearanceModal();
-    showToast('Foto e banner do canal atualizados!');
+    showToast('Perfil, bio e links do canal atualizados!');
   } finally {
     btn.disabled = false;
     btn.textContent = 'Salvar Perfil';

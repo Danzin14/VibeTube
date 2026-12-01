@@ -113,13 +113,15 @@
                 <div class="creator-profile-identity">
                     <div class="avatar-circle profile-avatar-lg" id="profileAvatar"
                         style="overflow:hidden; background-size:cover; background-position:center;">CR</div>
-                    <div>
+                    <div class="creator-profile-info-col">
                         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                             <h2 id="profileHandleTitle">@criador</h2>
                             <span class="badge-verified-channel">✓ Canal UGC</span>
                         </div>
                         <p class="creator-profile-stats" id="profileStatsSummary">0 vídeos • 0 visualizações totais • 0
                             curtidas</p>
+                        <p class="creator-profile-bio hidden" id="profileBioText"></p>
+                        <div class="creator-social-links hidden" id="profileSocialLinks"></div>
                     </div>
                 </div>
 
@@ -151,7 +153,7 @@
         </div>
     </div>
 
-    <!-- MODAL DE PERSONALIZAÇÃO DO CANAL (FOTO E BANNER) -->
+    <!-- MODAL DE PERSONALIZAÇÃO DO CANAL (FOTO, BANNER, BIO E LINKS) -->
     <div class="modal-backdrop hidden" id="channelAppearanceModal"
         onclick="closeModalOnBg(event, 'channelAppearanceModal')">
         <div class="modal-card upload-modal-card">
@@ -170,8 +172,7 @@
                             <input type="file" id="channelAvatarInput" accept="image/jpeg,image/png,image/webp" hidden
                                 onchange="previewChannelAvatar(event)" />
                             <button type="button" class="action-btn"
-                                onclick="document.getElementById('channelAvatarInput').click()">📷 Escolher
-                                Foto</button>
+                                onclick="document.getElementById('channelAvatarInput').click()">📷 Escolher Foto</button>
                             <button type="button" class="action-btn" style="border-color:#ef4444;color:#fca5a5;"
                                 onclick="markRemoveChannelAvatar()">Remover Foto</button>
                         </div>
@@ -190,6 +191,635 @@
                             onclick="document.getElementById('channelBannerInput').click()">🖼️ Escolher Fundo</button>
                         <button type="button" class="action-btn" style="border-color:#ef4444;color:#fca5a5;"
                             onclick="markRemoveChannelBanner()">Remover Fundo</button>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>Biografia do Canal (máx. 180 caracteres)</label>
+                    <textarea id="channelBioInput" rows="2" maxlength="180"
+                        placeholder="Fale sobre seu conteúdo, horários de postagem ou setup..."></textarea>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>📸 Instagram (@usuario ou link)</label>
+                        <input type="text" id="channelSocialIg" placeholder="@seuinstagram" />
+                    </div>
+                    <div class="form-group">
+                        <label>▶️ YouTube (@canal ou link)</label>
+                        <input type="text" id="channelSocialYt" placeholder="@seucanal" />
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>🎵 TikTok / X (@usuario ou link)</label>
+                        <input type="text" id="channelSocialTt" placeholder="@seutiktok" />
+                    </div>
+                    <div class="form-group">
+                        <label>🌐 Site / Portfólio</label>
+                        <input type="text" id="channelSocialWeb" placeholder="https://seusite.com" />
+                    </div>
+                </div>
+
+                <button type="submit" class="btn-submit-post" id="btnSaveAppearanceSubmit">Salvar Perfil</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL DE AUTENTICAÇÃO (LOGIN / CADASTRO) -->
+    <div class="modal-backdrop hidden" id="authModal" onclick="closeModalOnBg(event, 'authModal')">
+        <div class="modal-card auth-modal-card">
+            <div class="modal-header">
+                <h3 id="authModalTitle">Entrar no VibeTube</h3>
+                <button class="close-btn" onclick="closeAuthModal()">✕</button>
+            </div>
+
+            <div class="auth-switcher">
+                <button type="button" class="auth-tab-btn active" id="authModeLoginBtn"
+                    onclick="setAuthMode('login')">Já tenho conta</button>
+                <button type="button" class="auth-tab-btn" id="authModeSignupBtn" onclick="setAuthMode('signup')">Criar
+                    conta</button>
+            </div>
+
+            <form id="authForm" class="upload-form" onsubmit="handleAuthSubmit(event)">
+                <div class="form-group hidden" id="signupHandleGroup">
+                    <label>Seu @arroba de Criador</label>
+                    <input type="text" id="authHandle" placeholder="Ex: @seunome" />
+                </div>
+
+                <div class="form-group">
+                    <label>E-mail</label>
+                    <input type="email" id="authEmail" required placeholder="voce@email.com" />
+                </div>
+
+                <div class="form-group">
+                    <label>Senha (mínimo 6 caracteres)</label>
+                    <input type="password" id="authPassword" required minlength="6" placeholder="••••••" />
+                </div>
+
+                <p id="authFeedbackMsg" class="auth-feedback"></p>
+
+                <button type="submit" class="btn-submit-post" id="authSubmitBtn">Entrar</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL PLAYER ESTILO YOUTUBE + COMENTÁRIOS -->
+    <div class="modal-backdrop hidden" id="playerModal" onclick="closeModalOnBg(event, 'playerModal')">
+        <div class="modal-card player-modal-card" id="playerModalCard">
+            <button class="close-btn modal-floating-close" onclick="closePlayerModal()" title="Fechar player">✕</button>
+
+            <!-- YOUTUBE-STYLE CUSTOM VIDEO PLAYER -->
+            <div class="yt-player-container" id="ytPlayerContainer" onmousemove="showYtControlsTemporarily()"
+                onmouseleave="scheduleHideYtControls()">
+                <video id="activeVideoPlayer" playsinline crossorigin="anonymous" onclick="toggleYtPlay()"
+                    ondblclick="toggleYtFullscreen()"></video>
+
+                <!-- Indicador Central de Play/Pause/Pulo -->
+                <div class="yt-center-indicator hidden" id="ytCenterIndicator">▶</div>
+
+                <!-- Overlay de Legendas Customizado -->
+                <div class="yt-caption-overlay hidden" id="ytCaptionOverlay">
+                    <span class="yt-caption-text" id="ytCaptionText"></span>
+                </div>
+
+                <!-- Menu Engrenagem (Configurações estilo YouTube) -->
+                <div class="yt-settings-menu hidden" id="ytSettingsMenu" onclick="event.stopPropagation()">
+                    <div id="ytSettingsHome">
+                        <button type="button" class="yt-menu-row" onclick="openYtSettingsSub('captions')">
+                            <span class="yt-menu-label">💬 Legendas / CC</span>
+                            <span class="yt-menu-value" id="ytValCaptions">Desativadas ▸</span>
+                        </button>
+                        <button type="button" class="yt-menu-row" onclick="openYtSettingsSub('speed')">
+                            <span class="yt-menu-label">⏱️ Velocidade</span>
+                            <span class="yt-menu-value" id="ytValSpeed">Normal ▸</span>
+                        </button>
+                        <button type="button" class="yt-menu-row" onclick="openYtSettingsSub('quality')">
+                            <span class="yt-menu-label">🎚️ Qualidade</span>
+                            <span class="yt-menu-value" id="ytValQuality">Auto (1080p) ▸</span>
+                        </button>
+                    </div>
+
+                    <div id="ytSettingsCaptions" class="hidden">
+                        <button type="button" class="yt-menu-back" onclick="backYtSettingsHome()">‹ Legendas /
+                            CC</button>
+                        <div id="ytCaptionsOptionsList"></div>
+                    </div>
+
+                    <div id="ytSettingsSpeed" class="hidden">
+                        <button type="button" class="yt-menu-back" onclick="backYtSettingsHome()">‹ Velocidade de
+                            reprodução</button>
+                        <div id="ytSpeedOptionsList"></div>
+                    </div>
+
+                    <div id="ytSettingsQuality" class="hidden">
+                        <button type="button" class="yt-menu-back" onclick="backYtSettingsHome()">‹ Qualidade do
+                            vídeo</button>
+                        <div id="ytQualityOptionsList"></div>
+                    </div>
+                </div>
+
+                <!-- Barra Inferior de Controles Estilo YouTube -->
+                <div class="yt-controls-bar" id="ytControlsBar" onclick="event.stopPropagation()">
+                    <div class="yt-progress-wrap" id="ytProgressWrap" onclick="seekYtVideo(event)"
+                        onmousemove="previewYtHoverTime(event)" onmouseleave="hideYtHoverTime()">
+                        <div class="yt-hover-tooltip hidden" id="ytHoverTooltip">00:00</div>
+                        <div class="yt-progress-bg">
+                            <div class="yt-progress-buffered" id="ytProgressBuffered"></div>
+                            <div class="yt-progress-filled" id="ytProgressFilled">
+                                <span class="yt-progress-thumb"></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="yt-controls-row">
+                        <div class="yt-controls-left">
+                            <button type="button" class="yt-btn" id="ytPlayPauseBtn" onclick="toggleYtPlay()"
+                                title="Reproduzir/Pausar (Espaço)">▶</button>
+                            <button type="button" class="yt-btn yt-skip-btn" onclick="skipYtSeconds(-10)"
+                                title="Voltar 10s (←)">↺10</button>
+                            <button type="button" class="yt-btn yt-skip-btn" onclick="skipYtSeconds(10)"
+                                title="Avançar 10s (→)">10↻</button>
+
+                            <div class="yt-volume-group">
+                                <button type="button" class="yt-btn" id="ytMuteBtn" onclick="toggleYtMute()"
+                                    title="Silenciar (M)">🔊</button>
+                                <input type="range" class="yt-volume-slider" id="ytVolumeSlider" min="0" max="1"
+                                    step="0.05" value="1" oninput="changeYtVolume(this.value)" />
+                            </div>
+
+                            <span class="yt-time-display">
+                                <span id="ytCurrentTime">0:00</span> / <span id="ytDurationTime">0:00</span>
+                            </span>
+                        </div>
+
+                        <div class="yt-controls-right">
+                            <span class="yt-speed-pill hidden" id="ytSpeedBadge" onclick="openYtSettingsDirect('speed')"
+                                title="Velocidade ativa">1.5x</span>
+                            <button type="button" class="yt-btn yt-cc-btn" id="ytCcBtn"
+                                onclick="toggleYtCaptionsQuick()" title="Legendas / CC (C)">CC</button>
+                            <button type="button" class="yt-btn yt-gear-btn" id="ytGearBtn"
+                                onclick="toggleYtSettingsMenu()"
+                                title="Configurações (Velocidade, Qualidade, Legendas)">
+                                ⚙️<span class="yt-hd-badge" id="ytGearHdBadge">HD</span>
+                            </button>
+                            <button type="button" class="yt-btn" id="ytTheaterBtn" onclick="toggleYtTheater()"
+                                title="Modo Teatro (T)">▭</button>
+                            <button type="button" class="yt-btn" id="ytFullscreenBtn" onclick="toggleYtFullscreen()"
+                                title="Tela Cheia (F)">⛶</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- INFORMAÇÕES DO VÍDEO E COMENTÁRIOS -->
+            <div class="player-details">
+                <div class="player-meta-top">
+                    <div>
+                        <h2 id="playerTitle">Título do Vídeo</h2>
+                        <p class="player-stats" id="playerStats">0 visualizações • agora</p>
+                    </div>
+                    <div class="action-buttons">
+                        <button class="action-btn" id="playerLikeBtn" onclick="toggleLikeCurrent()">❤️ <span
+                                id="playerLikesCount">0</span></button>
+                        <button class="action-btn" onclick="shareCurrentVideo()">🔗 Compartilhar</button>
+                        <button class="action-btn report-btn" onclick="reportCurrentVideo()">🚩 Denunciar</button>
+                    </div>
+                </div>
+
+                <div class="creator-strip">
+                    <div class="creator-info clickable-creator" onclick="openPlayerCreatorProfile()"
+                        title="Abrir canal do criador">
+                        <div class="avatar-circle" id="playerAvatar">CR</div>
+                        <div>
+                            <strong id="playerCreator" class="creator-link-hover">@criador</strong>
+                            <span class="sub-label">Ver canal público • Criador UGC</span>
+                        </div>
+                    </div>
+                    <button class="btn-follow" id="playerFollowBtn" onclick="toggleFollowCurrent()">Seguir</button>
+                </div>
+
+                <p class="player-description" id="playerDescription"></p>
+
+                <!-- COMENTÁRIOS -->
+                <div class="comments-section">
+                    <h3>Comentários <span id="commentsCount">(0)</span></h3>
+                    <form class="comment-form" onsubmit="submitComment(event)">
+                        <input type="text" id="commentInput"
+                            placeholder="Adicione um comentário público (precisa estar logado)..." required />
+                        <button type="submit">Comentar</button>
+                    </form>
+                    <div class="comments-list" id="commentsList"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL DE UPLOAD / POSTAGEM UGC -->
+    <div class="modal-backdrop hidden" id="uploadModal" onclick="closeModalOnBg(event, 'uploadModal')">
+        <div class="modal-card upload-modal-card">
+            <div class="modal-header">
+                <h3>Publicar Novo Conteúdo</h3>
+                <button class="close-btn" onclick="closeUploadModal()">✕</button>
+            </div>
+
+            <form id="uploadForm" class="upload-form" onsubmit="handlePublishVideo(event)">
+                <div class="drop-zone" id="dropZone" onclick="document.getElementById('videoFileInput').click()">
+                    <input type="file" id="videoFileInput" accept="video/mp4,video/webm,video/*" hidden
+                        onchange="previewSelectedVideo(event)" />
+                    <div id="dropPlaceholder">
+                        <span class="drop-icon">📹</span>
+                        <p>Clique para selecionar um vídeo MP4/WebM do seu dispositivo</p>
+                        <small>Suporta horizontal (16:9) ou vertical (9:16)</small>
+                    </div>
+                    <video id="uploadPreviewVideo" class="hidden" controls></video>
+                </div>
+
+                <div class="sample-presets">
+                    <span>Ou teste rápido com vídeo de exemplo:</span>
+                    <button type="button"
+                        onclick="useSampleVideo('https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4')">Exemplo
+                        16:9</button>
+                    <button type="button"
+                        onclick="useSampleVideo('https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoy.mp4')">Exemplo
+                        Clip</button>
+                </div>
+
+                <!-- CAPA PERSONALIZADA -->
+                <div class="form-group">
+                    <label>Capa do Vídeo / Thumbnail (Opcional)</label>
+                    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                        <input type="file" id="thumbFileInput" accept="image/jpeg,image/png,image/webp" hidden
+                            onchange="previewSelectedThumbnail(event)" />
+                        <button type="button" class="action-btn"
+                            onclick="document.getElementById('thumbFileInput').click()">🖼️ Escolher Imagem de
+                            Capa</button>
+                        <button type="button" id="btnClearThumb" class="action-btn hidden"
+                            style="border-color:#ef4444;color:#fca5a5;" onclick="clearSelectedThumbnail()">Remover
+                            Capa</button>
+                    </div>
+                    <div id="thumbPreviewWrap" class="hidden" style="margin-top:8px;">
+                        <img id="uploadPreviewThumb" src="" alt="Prévia da capa"
+                            style="width:160px;height:90px;object-fit:cover;border-radius:8px;border:1px solid var(--border);" />
+                    </div>
+                </div>
+
+                <!-- LEGENDA .VTT OPCIONAL -->
+                <div class="form-group">
+                    <label>Legenda do Vídeo (.vtt) — Opcional</label>
+                    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                        <input type="file" id="subtitleFileInput" accept=".vtt,text/vtt" hidden
+                            onchange="previewSelectedSubtitle(event)" />
+                        <button type="button" class="action-btn"
+                            onclick="document.getElementById('subtitleFileInput').click()">💬 Anexar Legenda
+                            (.vtt)</button>
+                        <span id="subtitleFileName" style="font-size:0.82rem; color:var(--text-secondary);">Nenhuma
+                            legenda selecionada</span>
+                        <button type="button" id="btnClearSubtitle" class="action-btn hidden"
+                            style="border-color:#ef4444;color:#fca5a5;"
+                            onclick="clearSelectedSubtitle()">Remover</button>
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Criador (sua conta)</label>
+                        <input type="text" id="postCreator" readonly />
+                    </div>
+                    <div class="form-group">
+                        <label>Formato</label>
+                        <select id="postFormat">
+                            <option value="horizontal">Vídeo Horizontal (16:9)</option>
+                            <option value="vertical">Clip Vertical (9:16)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Título do Vídeo</label>
+                        <input type="text" id="postTitle" required
+                            placeholder="Ex: Criando um beat pesado no FL Studio" />
+                    </div>
+                    <div class="form-group">
+                        <label>Categoria</label>
+                        <select id="postCategory">
+                            <option value="Música & Beats">Música & Beats</option>
+                            <option value="Games">Games</option>
+                            <option value="Tech & Dev">Tech & Dev</option>
+                            <option value="Culinária">Culinária</option>
+                            <option value="Vlogs & Dia a Dia">Vlogs & Dia a Dia</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>Descrição & Hashtags</label>
+                    <textarea id="postTags" rows="2"
+                        placeholder="Conte sobre o vídeo... #beats #setup #vlog"></textarea>
+                </div>
+
+                <button type="submit" class="btn-submit-post" id="btnPublishSubmit">Publicar Agora</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL DE EDIÇÃO DE VÍDEO -->
+    <div class="modal-backdrop hidden" id="editModal" onclick="closeModalOnBg(event, 'editModal')">
+        <div class="modal-card upload-modal-card">
+            <div class="modal-header">
+                <h3>Editar Vídeo</h3>
+                <button class="close-btn" onclick="closeEditModal()">✕</button>
+            </div>
+
+            <form id="editForm" class="upload-form" onsubmit="handleSaveEditVideo(event)">
+                <div class="form-group">
+                    <label>Título do Vídeo</label>
+                    <input type="text" id="editTitle" required placeholder="Título do vídeo" />
+                </div>
+
+                <div class="form-group">
+                    <label>Categoria</label>
+                    <select id="editCategory">
+                        <option value="Música & Beats">Música & Beats</option>
+                        <option value="Games">Games</option>
+                        <option value="Tech & Dev">Tech & Dev</option>
+                        <option value="Culinária">Culinária</option>
+                        <option value="Vlogs & Dia a Dia">Vlogs & Dia a Dia</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label>Capa do Vídeo (Thumbnail)</label>
+                    <div id="editCurrentThumbWrap" class="hidden"
+                        style="margin-bottom:8px; display:flex; align-items:center; gap:12px;">
+                        <img id="editPreviewThumb" src="" alt="Capa atual"
+                            style="width:160px;height:90px;object-fit:cover;border-radius:8px;border:1px solid var(--border);" />
+                        <button type="button" id="btnRemoveExistingThumb" class="action-btn"
+                            style="border-color:#ef4444;color:#fca5a5;" onclick="markRemoveEditThumbnail()">Remover
+                            Capa</button>
+                    </div>
+                    <input type="file" id="editThumbFileInput" accept="image/jpeg,image/png,image/webp" hidden
+                        onchange="previewEditThumbnail(event)" />
+                    <button type="button" class="action-btn"
+                        onclick="document.getElementById('editThumbFileInput').click()">🖼️ Trocar / Enviar Nova
+                        Capa</button>
+                </div>
+
+                <div class="form-group">
+                    <label>Legenda (.vtt)</label>
+                    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                        <input type="file" id="editSubtitleFileInput" accept=".vtt,text/vtt" hidden
+                            onchange="previewEditSubtitle(event)" />
+                        <button type="button" class="action-btn"
+                            onclick="document.getElementById('editSubtitleFileInput').click()">💬 Enviar / Trocar
+                            Legenda (.vtt)</button>
+                        <span id="editSubtitleStatus" style="font-size:0.82rem; color:var(--text-secondary);">Sem
+                            legenda</span>
+                        <button type="button" id="btnRemoveExistingSubtitle" class="action-btn hidden"
+                            style="border-color:#ef4444;color:#fca5a5;" onclick="markRemoveEditSubtitle()">Remover
+                            Legenda</button>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>Descrição & Hashtags</label>
+                    <textarea id="editDescription" rows="3" placeholder="Descrição do vídeo..."></textarea>
+                </div>
+
+                <button type="submit" class="btn-submit-post" id="btnSaveEditSubmit">Salvar Alterações</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- TOAST FEEDBACK -->
+    <div class="toast hidden" id="toast"></div>
+
+    <script src="script.js"></script>
+</body>
+
+</html><!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VibeTube • Plataforma de Vídeos & Clips UGC</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+
+<body>
+    <!-- NAVBAR -->
+    <header class="navbar">
+        <div class="nav-left">
+            <div class="logo" onclick="switchTab('feed')">
+                <span class="logo-icon">▶</span>
+                <span class="logo-text">Vibe<span class="accent">Tube</span></span>
+            </div>
+            <nav class="nav-tabs">
+                <button class="nav-tab active" id="tab-feed" onclick="switchTab('feed')">Explorar</button>
+                <button class="nav-tab" id="tab-clips" onclick="switchTab('clips')">Clips 9:16</button>
+                <button class="nav-tab" id="tab-following" onclick="switchTab('following')">Seguindo</button>
+            </nav>
+        </div>
+
+        <div class="nav-center">
+            <div class="search-box">
+                <input type="text" id="searchInput" placeholder="Buscar vídeos, criadores ou #tags..."
+                    oninput="renderAll()" />
+                <button class="search-btn" onclick="renderAll()">🔍</button>
+            </div>
+        </div>
+
+        <div class="nav-right">
+            <button class="btn-upload" onclick="handlePostClick()">+ Postar Vídeo</button>
+
+            <!-- Estado Deslogado -->
+            <button class="btn-auth" id="btnOpenAuth" onclick="openAuthModal('login')">Entrar</button>
+
+            <!-- Estado Logado -->
+            <div class="logged-user-pill hidden" id="loggedUserPill">
+                <div class="avatar-circle small clickable-creator" id="navUserAvatar" onclick="openMyProfile()"
+                    title="Ver meu canal">VC</div>
+                <span id="navUserHandle" class="clickable-creator" onclick="openMyProfile()"
+                    title="Ver meu canal">@voce</span>
+                <button class="btn-logout" onclick="handleLogout()" title="Sair da conta">Sair</button>
+            </div>
+        </div>
+    </header>
+
+    <!-- MOBILE BOTTOM NAVIGATION BAR -->
+    <nav class="mobile-bottom-nav" aria-label="Navegação mobile">
+        <button class="mobile-nav-item active" id="mob-tab-feed" onclick="switchTab('feed')">
+            <span class="mob-icon">🏠</span>
+            <span class="mob-label">Início</span>
+        </button>
+        <button class="mobile-nav-item" id="mob-tab-clips" onclick="switchTab('clips')">
+            <span class="mob-icon">📱</span>
+            <span class="mob-label">Clips</span>
+        </button>
+        <button class="mobile-nav-item mob-post-btn" onclick="handlePostClick()">
+            <span class="mob-plus">+</span>
+        </button>
+        <button class="mobile-nav-item" id="mob-tab-following" onclick="switchTab('following')">
+            <span class="mob-icon">❤️</span>
+            <span class="mob-label">Seguindo</span>
+        </button>
+        <button class="mobile-nav-item" id="mob-tab-account" onclick="handleMobileAccountClick()">
+            <span class="mob-icon">👤</span>
+            <span class="mob-label" id="mobAccountLabel">Entrar</span>
+        </button>
+    </nav>
+
+    <!-- CATEGORY CHIPS -->
+    <section class="categories-bar" id="categoriesBar">
+        <button class="cat-chip active" onclick="selectCategory('Todos', this)">Todos</button>
+        <button class="cat-chip" onclick="selectCategory('Música & Beats', this)">🎵 Música & Beats</button>
+        <button class="cat-chip" onclick="selectCategory('Games', this)">🎮 Games</button>
+        <button class="cat-chip" onclick="selectCategory('Tech & Dev', this)">💻 Tech & Dev</button>
+        <button class="cat-chip" onclick="selectCategory('Culinária', this)">🍳 Culinária</button>
+        <button class="cat-chip" onclick="selectCategory('Vlogs & Dia a Dia', this)">📹 Vlogs & Dia a Dia</button>
+    </section>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-container">
+        <!-- FEED HORIZONTAL / MISTO -->
+        <section id="feedSection">
+            <div class="section-header">
+                <h2 id="feedTitle">Em Alta na Comunidade</h2>
+                <span class="video-count" id="videoCount">0 vídeos</span>
+            </div>
+            <div class="video-grid" id="videoGrid"></div>
+        </section>
+
+        <!-- FEED VERTICAL (CLIPS 9:16) -->
+        <section id="clipsSection" class="hidden">
+            <div class="clips-feed" id="clipsFeed"></div>
+        </section>
+    </main>
+
+    <!-- MODAL DE PERFIL PÚBLICO DO CRIADOR -->
+    <div class="modal-backdrop hidden" id="creatorProfileModal" onclick="closeModalOnBg(event, 'creatorProfileModal')">
+        <div class="modal-card creator-profile-modal-card">
+            <button class="close-btn modal-floating-close" onclick="closeCreatorProfileModal()"
+                title="Fechar perfil">✕</button>
+
+            <!-- Banner & Cabeçalho do Canal -->
+            <div class="creator-profile-banner" id="profileBannerBg"
+                style="background-size:cover; background-position:center; position:relative;"></div>
+
+            <div class="creator-profile-header">
+                <div class="creator-profile-identity">
+                    <div class="avatar-circle profile-avatar-lg" id="profileAvatar"
+                        style="overflow:hidden; background-size:cover; background-position:center;">CR</div>
+                    <div class="creator-profile-info-col">
+                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                            <h2 id="profileHandleTitle">@criador</h2>
+                            <span class="badge-verified-channel">✓ Canal UGC</span>
+                        </div>
+                        <p class="creator-profile-stats" id="profileStatsSummary">0 vídeos • 0 visualizações totais • 0
+                            curtidas</p>
+                        <p class="creator-profile-bio hidden" id="profileBioText"></p>
+                        <div class="creator-social-links hidden" id="profileSocialLinks"></div>
+                    </div>
+                </div>
+
+                <div class="creator-profile-actions" id="profileActionsBar">
+                    <button class="action-btn hidden" id="btnEditChannelAppearance"
+                        onclick="openChannelAppearanceModal()">🎨 Personalizar Canal</button>
+                    <button class="btn-follow" id="profileFollowBtn"
+                        onclick="toggleFollowProfileCreator()">Seguir</button>
+                    <button class="action-btn" onclick="shareCreatorProfile()">🔗 Compartilhar Canal</button>
+                </div>
+            </div>
+
+            <!-- Abas Internas do Canal -->
+            <div class="creator-profile-tabs">
+                <button type="button" class="profile-tab-btn active" id="profTabAll"
+                    onclick="switchProfileSubTab('all')">Todos (<span id="profCountAll">0</span>)</button>
+                <button type="button" class="profile-tab-btn" id="profTabVideos"
+                    onclick="switchProfileSubTab('horizontal')">🎬 Vídeos 16:9 (<span
+                        id="profCountVideos">0</span>)</button>
+                <button type="button" class="profile-tab-btn" id="profTabClips"
+                    onclick="switchProfileSubTab('vertical')">📱 Clips 9:16 (<span
+                        id="profCountClips">0</span>)</button>
+            </div>
+
+            <!-- Grade de Publicações do Criador -->
+            <div class="creator-profile-body">
+                <div class="video-grid profile-video-grid" id="profileVideosGrid"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL DE PERSONALIZAÇÃO DO CANAL (FOTO, BANNER, BIO E LINKS) -->
+    <div class="modal-backdrop hidden" id="channelAppearanceModal"
+        onclick="closeModalOnBg(event, 'channelAppearanceModal')">
+        <div class="modal-card upload-modal-card">
+            <div class="modal-header">
+                <h3>Personalizar Perfil do Canal</h3>
+                <button class="close-btn" onclick="closeChannelAppearanceModal()">✕</button>
+            </div>
+
+            <form id="channelAppearanceForm" class="upload-form" onsubmit="handleSaveChannelAppearance(event)">
+                <div class="form-group">
+                    <label>Foto de Perfil (Avatar)</label>
+                    <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+                        <div id="appearanceAvatarPreview" class="avatar-circle"
+                            style="width:64px; height:64px; font-size:1.2rem; overflow:hidden; flex-shrink:0;">VC</div>
+                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                            <input type="file" id="channelAvatarInput" accept="image/jpeg,image/png,image/webp" hidden
+                                onchange="previewChannelAvatar(event)" />
+                            <button type="button" class="action-btn"
+                                onclick="document.getElementById('channelAvatarInput').click()">📷 Escolher Foto</button>
+                            <button type="button" class="action-btn" style="border-color:#ef4444;color:#fca5a5;"
+                                onclick="markRemoveChannelAvatar()">Remover Foto</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>Imagem de Fundo (Banner do Canal)</label>
+                    <div id="appearanceBannerPreview"
+                        style="width:100%; height:110px; border-radius:10px; border:1px solid var(--border); background:linear-gradient(135deg, #1e1b4b, #312e81); background-size:cover; background-position:center; margin-bottom:8px;">
+                    </div>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                        <input type="file" id="channelBannerInput" accept="image/jpeg,image/png,image/webp" hidden
+                            onchange="previewChannelBanner(event)" />
+                        <button type="button" class="action-btn"
+                            onclick="document.getElementById('channelBannerInput').click()">🖼️ Escolher Fundo</button>
+                        <button type="button" class="action-btn" style="border-color:#ef4444;color:#fca5a5;"
+                            onclick="markRemoveChannelBanner()">Remover Fundo</button>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>Biografia do Canal (máx. 180 caracteres)</label>
+                    <textarea id="channelBioInput" rows="2" maxlength="180"
+                        placeholder="Fale sobre seu conteúdo, horários de postagem ou setup..."></textarea>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>📸 Instagram (@usuario ou link)</label>
+                        <input type="text" id="channelSocialIg" placeholder="@seuinstagram" />
+                    </div>
+                    <div class="form-group">
+                        <label>▶️ YouTube (@canal ou link)</label>
+                        <input type="text" id="channelSocialYt" placeholder="@seucanal" />
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>🎵 TikTok / X (@usuario ou link)</label>
+                        <input type="text" id="channelSocialTt" placeholder="@seutiktok" />
+                    </div>
+                    <div class="form-group">
+                        <label>🌐 Site / Portfólio</label>
+                        <input type="text" id="channelSocialWeb" placeholder="https://seusite.com" />
                     </div>
                 </div>
 

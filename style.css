@@ -672,7 +672,7 @@ body {
 
 .creator-profile-header {
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 18px;
   flex-wrap: wrap;
@@ -684,9 +684,16 @@ body {
 
 .creator-profile-identity {
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 18px;
-  flex-wrap: wrap;
+  flex: 1;
+  min-width: 260px;
+}
+
+.creator-profile-info-col {
+  padding-top: 58px;
+  flex: 1;
+  min-width: 0;
 }
 
 .profile-avatar-lg {
@@ -721,11 +728,49 @@ body {
   margin-top: 5px;
 }
 
+.creator-profile-bio {
+  color: #e2e8f0;
+  font-size: 0.9rem;
+  line-height: 1.48;
+  margin-top: 10px;
+  max-width: 620px;
+  white-space: pre-line;
+}
+
+.creator-social-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.social-pill-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: #e2e8f0;
+  text-decoration: none;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 999px;
+  transition: border-color 0.2s, background 0.2s, color 0.2s;
+}
+
+.social-pill-link:hover {
+  border-color: var(--accent);
+  background: rgba(124, 58, 237, 0.18);
+  color: #fff;
+}
+
 .creator-profile-actions {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding-bottom: 4px;
+  padding-top: 62px;
 }
 
 .creator-profile-tabs {
@@ -1500,6 +1545,21 @@ body {
     padding: 0 16px 16px;
     margin-top: -38px;
     gap: 12px;
+  }
+
+  .creator-profile-identity {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .creator-profile-info-col {
+    padding-top: 0;
+  }
+
+  .creator-profile-actions {
+    padding-top: 4px;
+    width: 100%;
+    flex-wrap: wrap;
   }
 
   .profile-avatar-lg {
