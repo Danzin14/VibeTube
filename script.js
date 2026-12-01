@@ -344,8 +344,8 @@ function renderVideoCardHTML(v, hideCreatorFollow = false) {
   const canManage = isOwner(v);
   const viewsCount = parseViewsCount(v.views);
   const mediaHtml = v.thumbnail_url
-    ? `<img src="${v.thumbnail_url}" alt="${escapeHtml(v.title)}" style="width:100%;height:100%;object-fit:cover;display:block;" />`
-    : `<video src="${v.video_url}" muted preload="metadata"></video>`;
+    ? `<img src="${escapeHtml(v.thumbnail_url)}" alt="${escapeHtml(v.title)}" style="width:100%;height:100%;object-fit:cover;display:block;" />`
+    : `<video src="${escapeHtml(v.video_url)}" muted preload="metadata"></video>`;
   const ccBadge = v.subtitle_url ? `<span class="badge-format" style="left:auto;right:10px;top:10px;">CC</span>` : '';
   const safeCreatorAttr = escapeHtml(v.creator || '@criador');
 
@@ -355,7 +355,7 @@ function renderVideoCardHTML(v, hideCreatorFollow = false) {
         ${mediaHtml}
         <span class="badge-format">${v.format === 'vertical' ? '📱 CLIP 9:16' : '🎬 VÍDEO'}</span>
         ${ccBadge}
-        <span class="badge-duration">${v.duration || '01:00'}</span>
+        <span class="badge-duration">${escapeHtml(v.duration || '01:00')}</span>
       </div>
       <div class="card-body">
         <div class="card-top">
@@ -413,12 +413,12 @@ function renderClips() {
 
   feed.innerHTML = list.map(v => {
     const canManage = isOwner(v);
-    const posterAttr = v.thumbnail_url ? `poster="${v.thumbnail_url}"` : '';
+    const posterAttr = v.thumbnail_url ? `poster="${escapeHtml(v.thumbnail_url)}"` : '';
     const viewsCount = parseViewsCount(v.views);
     const safeCreator = escapeHtml(v.creator || '@criador');
     return `
       <div class="clip-card">
-        <video src="${v.video_url}" ${posterAttr} controls loop playsinline onplay="handleClipPlay('${v.id}')"></video>
+        <video src="${escapeHtml(v.video_url)}" ${posterAttr} controls loop playsinline onplay="handleClipPlay('${v.id}')"></video>
         <div class="clip-overlay">
           <div class="clip-info">
             <span class="badge-format clickable-creator" style="position:static;" onclick="openCreatorProfile('${safeCreator}')" title="Ver canal de ${safeCreator}">${safeCreator} • ${formatViewsLabel(viewsCount)} views</span>
@@ -772,8 +772,7 @@ function setupPlayerSubtitleTrack(subtitleUrl) {
         }
         const activeCues = textTrack.activeCues;
         if (activeCues && activeCues.length > 0) {
-          const lines = Array.from(activeCues).map(c => c.text).join('
-');
+          const lines = Array.from(activeCues).map(c => c.text).join('\n');
           captionText.textContent = lines;
           overlay.classList.remove('hidden');
         } else {
