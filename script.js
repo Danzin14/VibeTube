@@ -10,11 +10,31 @@ let pendingVideoUrl = '';
 let selectedFile = null;
 let selectedThumbFile = null;
 let pendingThumbUrl = '';
+let selectedSubtitleFile = null;
 let editSelectedThumbFile = null;
 let editPendingThumbUrl = '';
 let editRemoveThumbFlag = false;
+let editSelectedSubtitleFile = null;
+let editRemoveSubtitleFlag = false;
 let authMode = 'login';
 let currentUser = null;
+
+// YouTube Player State
+let ytPlaybackRate = 1;
+let ytSelectedQuality = 'auto';
+let ytNativeResolutionLabel = 'Original';
+let ytSubtitlesEnabled = false;
+let ytSubtitleCues = [];
+let ytControlsHideTimer = null;
+
+const YT_SPEED_OPTIONS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+const YT_QUALITY_OPTIONS = [
+  { id: 'auto', label: 'Auto' },
+  { id: '1080p', label: '1080p HD' },
+  { id: '720p', label: '720p HD' },
+  { id: '480p', label: '480p' },
+  { id: '360p', label: '360p' }
+];
 
 const followedCreators = new Set(JSON.parse(localStorage.getItem('vibetube_following') || '[]'));
 const likedVideoIds = new Set(JSON.parse(localStorage.getItem('vibetube_likes') || '[]'));
@@ -140,7 +160,7 @@ async function handleAuthSubmit(e) {
         showToast(`Bem-vindo ao VibeTube, ${rawHandle}!`);
       } else {
         feedback.style.color = '#86efac';
-        feedback.textContent = 'Conta criada! Se a confirmação por e-mail estiver ativa no Supabase, verifique sua caixa de entrada ou faça login.';
+        feedback.textContent = 'Conta criada! Verifique seu e-mail se a confirmação estiver ativa ou faça login.';
       }
     } else {
       const { error } = await db.auth.signInWithPassword({ email, password });
@@ -323,12 +343,14 @@ function renderFeed() {
     const mediaHtml = v.thumbnail_url
       ? `<img src="${v.thumbnail_url}" alt="${v.title}" style="width:100%;height:100%;object-fit:cover;display:block;" />`
       : `<video src="${v.video_url}" muted preload="metadata"></video>`;
+    const ccBadge = v.subtitle_url ? `<span class="badge-format" style="left:auto;right:10px;background:rgba(15,15,25,0.88);border:1px solid rgba(255,255,255,0.25);">CC</span>` : '';
 
     return `
       <article class="video-card">
         <div class="thumb-wrap" onclick="openPlayerModal('${v.id}')">
           ${mediaHtml}
           <span class="badge-format">${v.format === 'vertical' ? '📱 CLIP 9:16' : '🎬 VÍDEO'}</span>
+          ${ccBadge}
           <span class="badge-duration">${v.duration || '01:00'}</span>
         </div>
         <div class="card-body">
@@ -340,8 +362,8 @@ function renderFeed() {
                 <span class="creator-tag">${v.creator}</span>
                 ${canManage
         ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">
-                      <button class="mini-follow" style="border-color:#60a5fa;color:#bfdbfe;" onclick="openEditModal('${v.id}')" title="Editar título, descrição e capa">✏️ Editar</button>
-                      <button class="mini-follow" style="border-color:#ef4444;color:#fca5a5;" onclick="deleteVideo('${v.id}')" title="Apagar vídeo permanentemente">🗑️ Apagar</button>
+                      <button class="mini-follow" style="border-color:#60a5fa;color:#bfdbfe;" onclick="openEditModal('${v.id}')" title="Editar vídeo">✏️ Editar</button>
+                      <button class="mini-follow" style="border-color:#ef4444;color:#fca5a5;" onclick="deleteVideo('${v.id}')" title="Apagar vídeo">🗑️ Apagar</button>
                     </div>`
         : `<button class="mini-follow ${isFollowing ? 'following' : ''}" onclick="toggleFollow('${v.creator}')">${isFollowing ? 'Seguindo' : 'Seguir'}</button>`
       }
@@ -426,7 +448,440 @@ function renderAll() {
   }
 }
 
-/* EDIT VIDEO MODAL */
+/* =========================================================
+   YOUTUBE-STYLE CUSTOM PLAYER ENGINE
+   ========================================================= */
+function ytFormatDuration(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = Math.floor(seconds % 60);
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function ytFlashCenter(icon) {
+  const flash = document.getElementById('ytCenterFlash');
+  if (!flash) return;
+  flash.textContent = icon;
+  flash.classList.add('show');
+  clearTimeout(window._ytFlashTimer);
+  window._ytFlashTimer = setTimeout(() => flash.classList.remove('show'), 420);
+}
+
+function ytShowControlsTemporarily() {
+  const container = document.getElementById('ytPlayerContainer');
+  const video = document.getElementById('activeVideoPlayer');
+  if (!container) return;
+  container.classList.remove('controls-hidden');
+  clearTimeout(ytControlsHideTimer);
+  if (video && !video.paused && document.getElementById('ytSettingsMenu').classList.contains('hidden')) {
+    ytControlsHideTimer = setTimeout(() => {
+      container.classList.add('controls-hidden');
+    }, 2800);
+  }
+}
+
+function ytTogglePlay() {
+  const video = document.getElementById('activeVideoPlayer');
+  if (!video) return;
+  if (video.paused) {
+    video.play().catch(() => { });
+    ytFlashCenter('▶');
+  } else {
+    video.pause();
+    ytFlashCenter('⏸');
+  }
+}
+
+function ytSkip(seconds) {
+  const video = document.getElementById('activeVideoPlayer');
+  if (!video || !Number.isFinite(video.duration)) return;
+  video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + seconds));
+  ytFlashCenter(seconds > 0 ? `+${seconds}s ↻` : `↺ ${seconds}s`);
+  ytShowControlsTemporarily();
+}
+
+function ytToggleMute() {
+  const video = document.getElementById('activeVideoPlayer');
+  const slider = document.getElementById('ytVolumeSlider');
+  if (!video) return;
+  video.muted = !video.muted;
+  if (!video.muted && video.volume === 0) {
+    video.volume = 0.7;
+  }
+  if (slider) slider.value = video.muted ? 0 : video.volume;
+  ytUpdateVolumeIcon();
+}
+
+function ytChangeVolume(val) {
+  const video = document.getElementById('activeVideoPlayer');
+  if (!video) return;
+  const vol = parseFloat(val);
+  video.volume = vol;
+  video.muted = vol === 0;
+  ytUpdateVolumeIcon();
+}
+
+function ytUpdateVolumeIcon() {
+  const video = document.getElementById('activeVideoPlayer');
+  const btn = document.getElementById('ytMuteBtn');
+  if (!video || !btn) return;
+  if (video.muted || video.volume === 0) {
+    btn.textContent = '🔇';
+  } else if (video.volume < 0.5) {
+    btn.textContent = '🔉';
+  } else {
+    btn.textContent = '🔊';
+  }
+}
+
+function ytSetPlaybackSpeed(rate) {
+  const video = document.getElementById('activeVideoPlayer');
+  ytPlaybackRate = rate;
+  if (video) video.playbackRate = rate;
+
+  const label = rate === 1 ? 'Normal ›' : `${rate}x ›`;
+  document.getElementById('ytCurrentSpeedLabel').textContent = label;
+
+  const badge = document.getElementById('ytSpeedBadge');
+  if (rate !== 1) {
+    badge.textContent = `${rate}x`;
+    badge.classList.remove('hidden');
+  } else {
+    badge.classList.add('hidden');
+  }
+
+  ytRenderSettingsOptions();
+  ytCloseSettingsMenu();
+  showToast(`Velocidade: ${rate === 1 ? 'Normal (1x)' : rate + 'x'}`);
+}
+
+function ytSetQuality(qualityId) {
+  ytSelectedQuality = qualityId;
+  const found = YT_QUALITY_OPTIONS.find(q => q.id === qualityId);
+  let displayLabel = found ? found.label : 'Auto';
+  if (qualityId === 'auto') {
+    displayLabel = `Auto (${ytNativeResolutionLabel})`;
+  }
+  document.getElementById('ytCurrentQualityLabel').textContent = `${displayLabel} ›`;
+  ytRenderSettingsOptions();
+  ytCloseSettingsMenu();
+  showToast(`Qualidade selecionada: ${displayLabel}`);
+}
+
+function ytToggleSubtitles(forceState = null) {
+  if (ytSubtitleCues.length === 0) {
+    showToast('Este vídeo não possui arquivo de legenda (.vtt) anexado.');
+    return;
+  }
+  ytSubtitlesEnabled = forceState !== null ? forceState : !ytSubtitlesEnabled;
+  const ccBtn = document.getElementById('ytCcBtn');
+  const overlay = document.getElementById('ytSubtitleOverlay');
+
+  ccBtn.classList.toggle('active', ytSubtitlesEnabled);
+  document.getElementById('ytCurrentSubLabel').textContent = ytSubtitlesEnabled ? 'Português (VTT) ›' : 'Desativadas ›';
+
+  if (!ytSubtitlesEnabled) {
+    overlay.classList.add('hidden');
+    overlay.textContent = '';
+  } else {
+    ytRenderActiveSubtitleCue();
+  }
+  ytRenderSettingsOptions();
+}
+
+function ytToggleSettingsMenu(e) {
+  if (e) e.stopPropagation();
+  const menu = document.getElementById('ytSettingsMenu');
+  const gear = document.getElementById('ytGearBtn');
+  const isHidden = menu.classList.contains('hidden');
+  if (isHidden) {
+    ytOpenSettingsTab('main');
+    menu.classList.remove('hidden');
+    gear.classList.add('open');
+  } else {
+    ytCloseSettingsMenu();
+  }
+}
+
+function ytCloseSettingsMenu() {
+  const menu = document.getElementById('ytSettingsMenu');
+  const gear = document.getElementById('ytGearBtn');
+  if (menu) menu.classList.add('hidden');
+  if (gear) gear.classList.remove('open');
+}
+
+function ytOpenSettingsTab(tabName) {
+  document.getElementById('ytSettingsMainView').classList.toggle('hidden', tabName !== 'main');
+  document.getElementById('ytSettingsSpeedView').classList.toggle('hidden', tabName !== 'speed');
+  document.getElementById('ytSettingsQualityView').classList.toggle('hidden', tabName !== 'quality');
+  document.getElementById('ytSettingsSubView').classList.toggle('hidden', tabName !== 'subtitles');
+}
+
+function ytRenderSettingsOptions() {
+  const speedList = document.getElementById('ytSpeedOptionsList');
+  if (speedList) {
+    speedList.innerHTML = YT_SPEED_OPTIONS.map(rate => {
+      const active = ytPlaybackRate === rate;
+      const text = rate === 1 ? 'Normal' : `${rate}x`;
+      return `<button type="button" class="yt-menu-option ${active ? 'selected' : ''}" onclick="ytSetPlaybackSpeed(${rate})">
+        <span>${text}</span>
+        <span>${active ? '✓' : ''}</span>
+      </button>`;
+    }).join('');
+  }
+
+  const qualityList = document.getElementById('ytQualityOptionsList');
+  if (qualityList) {
+    qualityList.innerHTML = YT_QUALITY_OPTIONS.map(q => {
+      const active = ytSelectedQuality === q.id;
+      const label = q.id === 'auto' ? `Auto (${ytNativeResolutionLabel})` : q.label;
+      return `<button type="button" class="yt-menu-option ${active ? 'selected' : ''}" onclick="ytSetQuality('${q.id}')">
+        <span>${label}</span>
+        <span>${active ? '✓' : ''}</span>
+      </button>`;
+    }).join('');
+  }
+
+  const subList = document.getElementById('ytSubOptionsList');
+  if (subList) {
+    const hasSubs = ytSubtitleCues.length > 0;
+    subList.innerHTML = `
+      <button type="button" class="yt-menu-option ${!ytSubtitlesEnabled ? 'selected' : ''}" onclick="ytToggleSubtitles(false); ytCloseSettingsMenu();">
+        <span>Desativadas</span>
+        <span>${!ytSubtitlesEnabled ? '✓' : ''}</span>
+      </button>
+      <button type="button" class="yt-menu-option ${ytSubtitlesEnabled ? 'selected' : ''}" onclick="ytToggleSubtitles(true); ytCloseSettingsMenu();">
+        <span>${hasSubs ? 'Português (.VTT)' : 'Sem arquivo .VTT'}</span>
+        <span>${ytSubtitlesEnabled ? '✓' : ''}</span>
+      </button>
+    `;
+  }
+}
+
+function ytToggleTheater() {
+  const card = document.getElementById('playerModalCard');
+  if (!card) return;
+  card.classList.toggle('theater-mode');
+}
+
+function ytToggleFullscreen() {
+  const container = document.getElementById('ytPlayerContainer');
+  if (!container) return;
+  if (!document.fullscreenElement) {
+    container.requestFullscreen?.().catch(() => { });
+  } else {
+    document.exitFullscreen?.().catch(() => { });
+  }
+}
+
+/* WebVTT Parser & Live Cue Renderer */
+function parseWebVTT(vttText) {
+  const cues = [];
+  const normalized = vttText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const blocks = normalized.split('\n\n');
+
+  const timeToSec = (str) => {
+    const parts = str.trim().replace(',', '.').split(':');
+    if (parts.length === 3) {
+      return parseFloat(parts[0]) * 3600 + parseFloat(parts[1]) * 60 + parseFloat(parts[2]);
+    }
+    if (parts.length === 2) {
+      return parseFloat(parts[0]) * 60 + parseFloat(parts[1]);
+    }
+    return 0;
+  };
+
+  for (const block of blocks) {
+    const lines = block.trim().split('\n').filter(Boolean);
+    const arrowLineIdx = lines.findIndex(l => l.includes('-->'));
+    if (arrowLineIdx === -1) continue;
+
+    const [startStr, endStr] = lines[arrowLineIdx].split('-->');
+    const start = timeToSec(startStr);
+    const end = timeToSec(endStr.trim().split(' ')[0]);
+    const text = lines
+      .slice(arrowLineIdx + 1)
+      .join('\n')
+      .replace(/<[^>]+>/g, '')
+      .trim();
+
+    if (text) cues.push({ start, end, text });
+  }
+  return cues;
+}
+
+async function ytLoadSubtitlesForVideo(subtitleUrl) {
+  ytSubtitleCues = [];
+  ytSubtitlesEnabled = false;
+  const ccBtn = document.getElementById('ytCcBtn');
+  const overlay = document.getElementById('ytSubtitleOverlay');
+
+  ccBtn.classList.remove('active');
+  overlay.classList.add('hidden');
+  overlay.textContent = '';
+
+  if (!subtitleUrl) {
+    document.getElementById('ytCurrentSubLabel').textContent = 'Indisponível ›';
+    ytRenderSettingsOptions();
+    return;
+  }
+
+  try {
+    const res = await fetch(subtitleUrl);
+    if (!res.ok) throw new Error('Falha ao baixar .vtt');
+    const vttContent = await res.text();
+    ytSubtitleCues = parseWebVTT(vttContent);
+    if (ytSubtitleCues.length > 0) {
+      ytSubtitlesEnabled = true;
+      ccBtn.classList.add('active');
+      document.getElementById('ytCurrentSubLabel').textContent = 'Português (VTT) ›';
+      ytRenderActiveSubtitleCue();
+    } else {
+      document.getElementById('ytCurrentSubLabel').textContent = 'Desativadas ›';
+    }
+  } catch (err) {
+    console.warn('Erro ao carregar legenda VTT:', err);
+    document.getElementById('ytCurrentSubLabel').textContent = 'Desativadas ›';
+  }
+  ytRenderSettingsOptions();
+}
+
+function ytRenderActiveSubtitleCue() {
+  const video = document.getElementById('activeVideoPlayer');
+  const overlay = document.getElementById('ytSubtitleOverlay');
+  if (!video || !overlay || !ytSubtitlesEnabled || ytSubtitleCues.length === 0) {
+    if (overlay) overlay.classList.add('hidden');
+    return;
+  }
+  const t = video.currentTime;
+  const activeCue = ytSubtitleCues.find(c => t >= c.start && t <= c.end);
+  if (activeCue) {
+    overlay.textContent = activeCue.text;
+    overlay.classList.remove('hidden');
+  } else {
+    overlay.classList.add('hidden');
+  }
+}
+
+function initYouTubePlayerEvents() {
+  const container = document.getElementById('ytPlayerContainer');
+  const video = document.getElementById('activeVideoPlayer');
+  const progressArea = document.getElementById('ytProgressArea');
+  const hoverTime = document.getElementById('ytHoverTime');
+
+  if (!container || !video) return;
+
+  video.addEventListener('click', () => {
+    ytCloseSettingsMenu();
+    ytTogglePlay();
+  });
+
+  video.addEventListener('dblclick', () => {
+    ytToggleFullscreen();
+  });
+
+  video.addEventListener('play', () => {
+    document.getElementById('ytPlayPauseBtn').textContent = '⏸';
+    ytShowControlsTemporarily();
+  });
+
+  video.addEventListener('pause', () => {
+    document.getElementById('ytPlayPauseBtn').textContent = '▶';
+    container.classList.remove('controls-hidden');
+  });
+
+  video.addEventListener('loadedmetadata', () => {
+    document.getElementById('ytDurationTime').textContent = ytFormatDuration(video.duration);
+    video.playbackRate = ytPlaybackRate;
+
+    const h = video.videoHeight || 720;
+    if (h >= 1080) ytNativeResolutionLabel = '1080p HD';
+    else if (h >= 720) ytNativeResolutionLabel = '720p HD';
+    else if (h >= 480) ytNativeResolutionLabel = '480p';
+    else ytNativeResolutionLabel = `${h}p`;
+
+    if (ytSelectedQuality === 'auto') {
+      document.getElementById('ytCurrentQualityLabel').textContent = `Auto (${ytNativeResolutionLabel}) ›`;
+    }
+    ytRenderSettingsOptions();
+  });
+
+  video.addEventListener('timeupdate', () => {
+    const duration = video.duration || 0;
+    const current = video.currentTime || 0;
+    document.getElementById('ytCurrentTime').textContent = ytFormatDuration(current);
+    const pct = duration > 0 ? (current / duration) * 100 : 0;
+    document.getElementById('ytProgressFilled').style.width = `${pct}%`;
+    ytRenderActiveSubtitleCue();
+  });
+
+  video.addEventListener('progress', () => {
+    if (video.duration > 0 && video.buffered.length > 0) {
+      const bufferedEnd = video.buffered.end(video.buffered.length - 1);
+      const pct = Math.min(100, (bufferedEnd / video.duration) * 100);
+      document.getElementById('ytProgressBuffered').style.width = `${pct}%`;
+    }
+  });
+
+  progressArea.addEventListener('mousemove', (e) => {
+    if (!Number.isFinite(video.duration)) return;
+    const rect = progressArea.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    hoverTime.style.left = `${ratio * 100}%`;
+    hoverTime.textContent = ytFormatDuration(ratio * video.duration);
+  });
+
+  progressArea.addEventListener('click', (e) => {
+    if (!Number.isFinite(video.duration)) return;
+    const rect = progressArea.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    video.currentTime = ratio * video.duration;
+  });
+
+  container.addEventListener('mousemove', ytShowControlsTemporarily);
+  container.addEventListener('touchstart', ytShowControlsTemporarily, { passive: true });
+  container.addEventListener('click', (e) => {
+    if (!e.target.closest('.yt-settings-anchor')) {
+      ytCloseSettingsMenu();
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    const modal = document.getElementById('playerModal');
+    if (!modal || modal.classList.contains('hidden')) return;
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+
+    if (e.code === 'Space' || e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      ytTogglePlay();
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      ytSkip(5);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      ytSkip(-5);
+    } else if (e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      ytToggleFullscreen();
+    } else if (e.key.toLowerCase() === 'm') {
+      e.preventDefault();
+      ytToggleMute();
+    } else if (e.key.toLowerCase() === 'c') {
+      e.preventDefault();
+      ytToggleSubtitles();
+    } else if (e.key === 'Escape') {
+      closePlayerModal();
+    }
+  });
+}
+
+/* =========================================================
+   EDIT VIDEO MODAL
+   ========================================================= */
 function openEditModal(id) {
   if (!currentUser) {
     openAuthModal('login');
@@ -438,6 +893,9 @@ function openEditModal(id) {
   editingVideoId = video.id;
   editSelectedThumbFile = null;
   editRemoveThumbFlag = false;
+  editSelectedSubtitleFile = null;
+  editRemoveSubtitleFlag = false;
+
   if (editPendingThumbUrl) {
     URL.revokeObjectURL(editPendingThumbUrl);
     editPendingThumbUrl = '';
@@ -447,6 +905,7 @@ function openEditModal(id) {
   document.getElementById('editCategory').value = video.category || 'Música & Beats';
   document.getElementById('editDescription').value = video.description || '';
   document.getElementById('editThumbFileInput').value = '';
+  document.getElementById('editSubtitleFileInput').value = '';
 
   const thumbWrap = document.getElementById('editCurrentThumbWrap');
   const thumbImg = document.getElementById('editPreviewThumb');
@@ -463,6 +922,16 @@ function openEditModal(id) {
     thumbWrap.style.display = 'none';
   }
 
+  const subStatus = document.getElementById('editSubtitleStatus');
+  const removeSubBtn = document.getElementById('btnRemoveEditSubtitle');
+  if (video.subtitle_url) {
+    subStatus.textContent = 'Legenda .vtt ativa neste vídeo';
+    removeSubBtn.classList.remove('hidden');
+  } else {
+    subStatus.textContent = 'Sem legenda';
+    removeSubBtn.classList.add('hidden');
+  }
+
   document.getElementById('editModal').classList.remove('hidden');
 }
 
@@ -472,6 +941,8 @@ function closeEditModal() {
   editingVideoId = null;
   editSelectedThumbFile = null;
   editRemoveThumbFlag = false;
+  editSelectedSubtitleFile = null;
+  editRemoveSubtitleFlag = false;
   if (editPendingThumbUrl) {
     URL.revokeObjectURL(editPendingThumbUrl);
     editPendingThumbUrl = '';
@@ -508,6 +979,23 @@ function markRemoveEditThumbnail() {
   showToast('Capa marcada para remoção ao salvar.');
 }
 
+function previewEditSubtitle(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  editSelectedSubtitleFile = file;
+  editRemoveSubtitleFlag = false;
+  document.getElementById('editSubtitleStatus').textContent = `Nova legenda: ${file.name}`;
+  document.getElementById('btnRemoveEditSubtitle').classList.remove('hidden');
+}
+
+function markRemoveEditSubtitle() {
+  editSelectedSubtitleFile = null;
+  editRemoveSubtitleFlag = true;
+  document.getElementById('editSubtitleFileInput').value = '';
+  document.getElementById('editSubtitleStatus').textContent = 'Legenda será removida ao salvar';
+  document.getElementById('btnRemoveEditSubtitle').classList.add('hidden');
+}
+
 async function handleSaveEditVideo(e) {
   e.preventDefault();
   if (!currentUser || editingVideoId === null) return;
@@ -525,6 +1013,7 @@ async function handleSaveEditVideo(e) {
     const newDescription = document.getElementById('editDescription').value.trim();
 
     let updatedThumbUrl = video.thumbnail_url || null;
+    let updatedSubtitleUrl = video.subtitle_url || null;
     const marker = '/storage/v1/object/public/videos/';
 
     if (editSelectedThumbFile) {
@@ -533,10 +1022,7 @@ async function handleSaveEditVideo(e) {
 
       const { error: uploadErr } = await db.storage
         .from('videos')
-        .upload(thumbName, editSelectedThumbFile, {
-          cacheControl: '3600',
-          upsert: false
-        });
+        .upload(thumbName, editSelectedThumbFile, { cacheControl: '3600', upsert: false });
 
       if (uploadErr) {
         alert('Erro ao enviar a nova capa: ' + uploadErr.message);
@@ -558,13 +1044,44 @@ async function handleSaveEditVideo(e) {
       updatedThumbUrl = null;
     }
 
+    if (editSelectedSubtitleFile) {
+      const subName = `${currentUser.id}/sub_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.vtt`;
+      const { error: subUploadErr } = await db.storage
+        .from('videos')
+        .upload(subName, editSelectedSubtitleFile, {
+          contentType: 'text/vtt; charset=utf-8',
+          cacheControl: '3600',
+          upsert: false
+        });
+
+      if (subUploadErr) {
+        alert('Erro ao enviar a legenda .vtt: ' + subUploadErr.message);
+        return;
+      }
+
+      if (video.subtitle_url && video.subtitle_url.includes(marker)) {
+        const oldSubPath = decodeURIComponent(video.subtitle_url.split(marker)[1].split('?')[0]);
+        if (oldSubPath) await db.storage.from('videos').remove([oldSubPath]);
+      }
+
+      const { data: subPubData } = db.storage.from('videos').getPublicUrl(subName);
+      updatedSubtitleUrl = subPubData.publicUrl;
+    } else if (editRemoveSubtitleFlag && video.subtitle_url) {
+      if (video.subtitle_url.includes(marker)) {
+        const oldSubPath = decodeURIComponent(video.subtitle_url.split(marker)[1].split('?')[0]);
+        if (oldSubPath) await db.storage.from('videos').remove([oldSubPath]);
+      }
+      updatedSubtitleUrl = null;
+    }
+
     const { error: updateErr } = await db
       .from('videos')
       .update({
         title: newTitle,
         category: newCategory,
         description: newDescription,
-        thumbnail_url: updatedThumbUrl
+        thumbnail_url: updatedThumbUrl,
+        subtitle_url: updatedSubtitleUrl
       })
       .eq('id', video.id);
 
@@ -577,9 +1094,11 @@ async function handleSaveEditVideo(e) {
     video.category = newCategory;
     video.description = newDescription;
     video.thumbnail_url = updatedThumbUrl;
+    video.subtitle_url = updatedSubtitleUrl;
 
     if (String(currentVideoId) === String(video.id)) {
       updatePlayerModalUI(video);
+      await ytLoadSubtitlesForVideo(video.subtitle_url);
     }
 
     closeEditModal();
@@ -617,6 +1136,10 @@ async function deleteVideo(id) {
     const thumbPath = decodeURIComponent(video.thumbnail_url.split(marker)[1].split('?')[0]);
     if (thumbPath) filesToRemove.push(thumbPath);
   }
+  if (video.subtitle_url && video.subtitle_url.includes(marker)) {
+    const subPath = decodeURIComponent(video.subtitle_url.split(marker)[1].split('?')[0]);
+    if (subPath) filesToRemove.push(subPath);
+  }
 
   if (filesToRemove.length > 0) {
     await db.storage.from('videos').remove(filesToRemove);
@@ -634,7 +1157,7 @@ async function deleteVideo(id) {
 
   videos = videos.filter(v => String(v.id) !== strId);
   renderAll();
-  showToast('Vídeo e capa apagados do banco e do Storage!');
+  showToast('Vídeo apagado do banco e do Storage!');
 }
 
 async function toggleLike(id) {
@@ -696,11 +1219,20 @@ function openPlayerModal(id) {
   } else {
     player.removeAttribute('poster');
   }
+
+  document.getElementById('ytProgressFilled').style.width = '0%';
+  document.getElementById('ytProgressBuffered').style.width = '0%';
+  document.getElementById('ytCurrentTime').textContent = '0:00';
+  document.getElementById('ytDurationTime').textContent = '0:00';
+
   player.src = video.video_url;
+  player.playbackRate = ytPlaybackRate;
   player.play().catch(() => { });
 
+  ytLoadSubtitlesForVideo(video.subtitle_url);
   updatePlayerModalUI(video);
   document.getElementById('playerModal').classList.remove('hidden');
+  document.getElementById('ytPlayerContainer').focus();
 
   incrementVideoViews(video);
 }
@@ -839,10 +1371,17 @@ function reportCurrentVideo() {
 }
 
 function closePlayerModal() {
+  if (document.fullscreenElement) {
+    document.exitFullscreen?.().catch(() => { });
+  }
   const player = document.getElementById('activeVideoPlayer');
   player.pause();
   player.src = '';
   player.removeAttribute('poster');
+  ytSubtitleCues = [];
+  ytSubtitlesEnabled = false;
+  document.getElementById('ytSubtitleOverlay').classList.add('hidden');
+  ytCloseSettingsMenu();
   currentVideoId = null;
   document.getElementById('playerModal').classList.add('hidden');
 }
@@ -863,6 +1402,7 @@ function closeUploadModal() {
   document.getElementById('uploadPreviewVideo').classList.add('hidden');
   document.getElementById('dropPlaceholder').classList.remove('hidden');
   clearSelectedThumbnail();
+  clearSelectedSubtitle();
   pendingVideoUrl = '';
   selectedFile = null;
 }
@@ -899,6 +1439,24 @@ function clearSelectedThumbnail() {
   const wrap = document.getElementById('thumbPreviewWrap');
   if (wrap) wrap.classList.add('hidden');
   const btn = document.getElementById('btnClearThumb');
+  if (btn) btn.classList.add('hidden');
+}
+
+function previewSelectedSubtitle(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  selectedSubtitleFile = file;
+  document.getElementById('subtitleFileName').textContent = `✅ ${file.name}`;
+  document.getElementById('btnClearSubtitle').classList.remove('hidden');
+}
+
+function clearSelectedSubtitle() {
+  selectedSubtitleFile = null;
+  const input = document.getElementById('subtitleFileInput');
+  if (input) input.value = '';
+  const label = document.getElementById('subtitleFileName');
+  if (label) label.textContent = 'Nenhuma legenda selecionada';
+  const btn = document.getElementById('btnClearSubtitle');
   if (btn) btn.classList.add('hidden');
 }
 
@@ -941,6 +1499,7 @@ async function handlePublishVideo(e) {
 
     let finalVideoUrl = pendingVideoUrl;
     let finalThumbUrl = null;
+    let finalSubtitleUrl = null;
 
     if (selectedFile) {
       const ext = selectedFile.name.split('.').pop() || 'mp4';
@@ -948,10 +1507,7 @@ async function handlePublishVideo(e) {
 
       const { error: uploadError } = await db.storage
         .from('videos')
-        .upload(fileName, selectedFile, {
-          cacheControl: '3600',
-          upsert: false
-        });
+        .upload(fileName, selectedFile, { cacheControl: '3600', upsert: false });
 
       if (uploadError) {
         alert('Erro ao enviar o vídeo para o Storage do Supabase: ' + uploadError.message);
@@ -968,10 +1524,7 @@ async function handlePublishVideo(e) {
 
       const { error: thumbError } = await db.storage
         .from('videos')
-        .upload(thumbName, selectedThumbFile, {
-          cacheControl: '3600',
-          upsert: false
-        });
+        .upload(thumbName, selectedThumbFile, { cacheControl: '3600', upsert: false });
 
       if (thumbError) {
         alert('Erro ao enviar a imagem de capa: ' + thumbError.message);
@@ -980,6 +1533,26 @@ async function handlePublishVideo(e) {
 
       const { data: thumbPublicData } = db.storage.from('videos').getPublicUrl(thumbName);
       finalThumbUrl = thumbPublicData.publicUrl;
+    }
+
+    if (selectedSubtitleFile) {
+      const subName = `${currentUser.id}/sub_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.vtt`;
+
+      const { error: subError } = await db.storage
+        .from('videos')
+        .upload(subName, selectedSubtitleFile, {
+          contentType: 'text/vtt; charset=utf-8',
+          cacheControl: '3600',
+          upsert: false
+        });
+
+      if (subError) {
+        alert('Erro ao enviar a legenda .vtt: ' + subError.message);
+        return;
+      }
+
+      const { data: subPublicData } = db.storage.from('videos').getPublicUrl(subName);
+      finalSubtitleUrl = subPublicData.publicUrl;
     }
 
     const avatarLetters = creatorHandle.replace('@', '').toUpperCase().slice(0, 2) || 'VC';
@@ -999,6 +1572,7 @@ async function handlePublishVideo(e) {
         likes: 1,
         video_url: finalVideoUrl,
         thumbnail_url: finalThumbUrl,
+        subtitle_url: finalSubtitleUrl,
         description,
         comments: []
       }]);
@@ -1011,7 +1585,7 @@ async function handlePublishVideo(e) {
     closeUploadModal();
     await loadVideosFromSupabase();
     switchTab(format === 'vertical' ? 'clips' : 'feed');
-    showToast('Vídeo e capa publicados com sucesso!');
+    showToast('Vídeo publicado com sucesso!');
   } finally {
     submitBtn.disabled = false;
     submitBtn.textContent = 'Publicar Agora';
@@ -1035,5 +1609,6 @@ function showToast(msg) {
   window._toastTimer = setTimeout(() => toast.classList.add('hidden'), 3200);
 }
 
+initYouTubePlayerEvents();
 initAuth();
 loadVideosFromSupabase();
