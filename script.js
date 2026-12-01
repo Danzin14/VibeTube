@@ -594,11 +594,11 @@ function renderCreatorProfileContent() {
     : (sampleVideo?.banner_url || null);
 
   const bioText = isOwnChannel
-    ? (currentUser?.user_metadata?.bio || '')
+    ? (currentUser?.user_metadata?.bio ?? sampleVideo?.bio ?? '')
     : (sampleVideo?.bio || '');
 
   const socials = isOwnChannel
-    ? (currentUser?.user_metadata?.socials || {})
+    ? (currentUser?.user_metadata?.socials || sampleVideo?.socials || {})
     : (sampleVideo?.socials || {});
 
   document.getElementById('profileHandleTitle').textContent = viewingCreatorHandle;
@@ -849,11 +849,31 @@ async function handleSaveChannelAppearance(e) {
       return;
     }
 
+    // Sincroniza nos vídeos do criador para visitantes deslogados verem
+    await db
+      .from('videos')
+      .update({
+        avatar_url: nextAvatarUrl,
+        banner_url: nextBannerUrl,
+        bio: nextBio,
+        socials: nextSocials
+      })
+      .eq('user_id', currentUser.id);
+
+    videos.forEach(v => {
+      if (v.user_id === currentUser.id) {
+        v.avatar_url = nextAvatarUrl;
+        v.banner_url = nextBannerUrl;
+        v.bio = nextBio;
+        v.socials = nextSocials;
+      }
+    });
+
     currentUser = data.user;
     updateAuthUI();
     renderCreatorProfileContent();
     closeChannelAppearanceModal();
-    showToast('Perfil, bio e links do canal atualizados!');
+    showToast('Perfil público, bio e links atualizados!');
   } finally {
     btn.disabled = false;
     btn.textContent = 'Salvar Perfil';
@@ -2007,6 +2027,7 @@ async function handlePublishVideo(e) {
     }
 
     const avatarLetters = creatorHandle.replace('@', '').toUpperCase().slice(0, 2) || 'VC';
+    const meta = currentUser.user_metadata || {};
 
     const { error: insertError } = await db
       .from('videos')
@@ -2016,6 +2037,10 @@ async function handlePublishVideo(e) {
         creator: creatorHandle,
         avatar: avatarLetters,
         avatar_bg: 'linear-gradient(135deg, #3b82f6, #8b5cf6)',
+        avatar_url: meta.avatar_url || null,
+        banner_url: meta.banner_url || null,
+        bio: meta.bio || '',
+        socials: meta.socials || {},
         category,
         format,
         duration: format === 'vertical' ? '00:30' : '02:00',
